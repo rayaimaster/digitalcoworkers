@@ -1,0 +1,22 @@
+{
+  "name": "@entclaw/channel-sdk",
+  "version": "1.0.0",
+  "description": "Channel adapter SDK for EntClaw",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": { "@entclaw/types": "workspace:*" },
+  "devDependencies": { "typescript": "^5.3.3", "@types/node": "^20.11.0" }
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "outDir": "./dist", "rootDir": "./src", "paths": { "@/*": ["./src/*"] }, "noUnusedLocals": false },
+  "include": ["src/index.ts", "src/shims.d.ts"]
+}

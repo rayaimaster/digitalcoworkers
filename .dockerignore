@@ -1,0 +1,14 @@
+.git
+.turbo
+node_modules
+**/node_modules
+dist
+**/dist
+.pnpm-store
+.DS_Store
+coverage
+tmp
+.env
+.env.*
+packages/db/node_modules
+

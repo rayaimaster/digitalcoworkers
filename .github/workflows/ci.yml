@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.1.0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @entclaw/db generate
+
+      - name: Build workspace
+        run: pnpm build
+
+      - name: Run gateway tests
+        run: pnpm --filter @entclaw/gateway test --run
+
+      - name: Run runtime tests
+        run: pnpm --filter @entclaw/agent-runtime test --run
+
+      - name: Compile ingestion worker
+        run: python -m compileall services/ingestion-worker/src
+
+      - name: Build gateway image
+        run: docker build -f services/gateway/Dockerfile .
+
+      - name: Build runtime image
+        run: docker build -f services/agent-runtime/Dockerfile .
+
+      - name: Build portal image
+        run: docker build -f apps/web-portal/Dockerfile .
+
+      - name: Build ingestion image
+        run: docker build -f services/ingestion-worker/Dockerfile .
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint Helm chart
+        run: helm lint helm/entclaw
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init -backend=false
+
+      - name: Terraform validate
+        working-directory: infra/terraform
+        run: terraform validate
+

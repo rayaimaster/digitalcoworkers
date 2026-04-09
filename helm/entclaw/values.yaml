@@ -1,0 +1,51 @@
+global:
+  imagePullPolicy: IfNotPresent
+  env:
+    DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/entclaw"
+    REDIS_URL: "redis://redis:6379"
+    NATS_SERVERS: "nats://nats:4222"
+    AUTH_ISSUER_URL: "https://login.microsoftonline.com/example"
+    AUTH_AUDIENCE: "api://entclaw"
+    PORTAL_AUTH_CALLBACK_URL: "http://localhost:3000/auth/callback"
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+  secrets:
+    AUTH_CLIENT_ID: ""
+    AUTH_CLIENT_SECRET: ""
+    AZURE_OPENAI_KEY: ""
+
+gateway:
+  replicaCount: 1
+  image:
+    repository: entclaw/gateway
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 8080
+
+agentRuntime:
+  replicaCount: 1
+  image:
+    repository: entclaw/agent-runtime
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 8090
+
+portal:
+  replicaCount: 1
+  image:
+    repository: entclaw/web-portal
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 80
+
+ingestionWorker:
+  replicaCount: 1
+  image:
+    repository: entclaw/ingestion-worker
+    tag: latest
+  service:
+    type: ClusterIP
+    port: 8001
+

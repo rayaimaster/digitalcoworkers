@@ -1,0 +1,28 @@
+{
+  "name": "@entclaw/agent-runtime",
+  "version": "1.0.0",
+  "description": "EntClaw Agent Runtime — ReAct loop, tools, model providers",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test": "vitest",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "ioredis": "^5.3.2",
+    "@entclaw/types": "workspace:*",
+    "@entclaw/db": "workspace:*",
+    "nats": "^2.19.0",
+    "openai": "^4.26.0",
+    "pino": "^8.18.0",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0"
+  }
+}

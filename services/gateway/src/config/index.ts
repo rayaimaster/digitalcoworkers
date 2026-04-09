@@ -1,0 +1,129 @@
+/**
+ * Configuration loader — reads from env vars, validates with Zod
+ */
+import { z } from 'zod';
+import { loadWorkspaceEnv } from '@entclaw/db';
+
+const configSchema = z.object({
+  env: z.enum(['development', 'production', 'test']).default('development'),
+  web: z.object({
+    port: z.coerce.number().default(3000),
+    host: z.string().default('0.0.0.0'),
+    corsOrigins: z.array(z.string()).default(['http://localhost:5173']),
+  }),
+  health: z.object({
+    port: z.coerce.number().default(3001),
+  }),
+  redis: z.object({
+    url: z.string().default('redis://localhost:6379'),
+  }),
+  nats: z.object({
+    servers: z.array(z.string()).default(['nats://localhost:4222']),
+  }),
+  auth: z.object({
+    issuerUrl: z.string(),
+    audience: z.string(),
+    clientId: z.string().optional(),
+    clientSecret: z.string().optional(),
+    scope: z.string().optional(),
+    callbackUrl: z.string().optional(),
+    portalCallbackUrl: z.string().optional(),
+  }),
+  services: z.object({
+    ingestion: z.object({
+      baseUrl: z.string().default('http://127.0.0.1:8000'),
+    }),
+  }),
+  channels: z.object({
+    slack: z.object({
+      enabled: z.boolean().default(false),
+      botToken: z.string().optional(),
+      appId: z.string().optional(),
+      signingSecret: z.string().optional(),
+    }).optional(),
+    teams: z.object({
+      enabled: z.boolean().default(false),
+      botId: z.string().optional(),
+      botPassword: z.string().optional(),
+      appId: z.string().optional(),
+      tenantId: z.string().optional(),
+    }).optional(),
+    email: z.object({
+      enabled: z.boolean().default(false),
+      tenantId: z.string().optional(),
+      clientId: z.string().optional(),
+      clientSecret: z.string().optional(),
+      fromAddress: z.string().optional(),
+      pollingIntervalMinutes: z.coerce.number().default(5),
+    }).optional(),
+  }).optional(),
+  session: z.object({
+    ttlSeconds: z.number().default(1800),
+    maxHistoryMessages: z.number().default(100),
+  }),
+});
+
+export type Config = z.infer<typeof configSchema>;
+
+let _config: Config | null = null;
+
+export function loadConfig(): Config {
+  if (_config) return _config;
+
+  loadWorkspaceEnv();
+
+  const raw = {
+    env: process.env.NODE_ENV ?? 'development',
+    web: {
+      port: process.env.PORT ?? '3000',
+      corsOrigins: process.env.CORS_ORIGINS?.split(',') ?? ['http://localhost:5173'],
+    },
+    health: { port: process.env.HEALTH_PORT ?? '3001' },
+    redis: { url: process.env.REDIS_URL ?? 'redis://localhost:6379' },
+    nats: { servers: (process.env.NATS_SERVERS ?? 'nats://localhost:4222').split(',') },
+    auth: {
+      issuerUrl: process.env.AUTH_ISSUER_URL ?? 'https://login.microsoftonline.com/common/v2.0',
+      audience: process.env.AUTH_AUDIENCE ?? 'api://entclaw',
+      clientId: process.env.AUTH_CLIENT_ID,
+      clientSecret: process.env.AUTH_CLIENT_SECRET,
+      scope: process.env.AUTH_SCOPE,
+      callbackUrl: process.env.AUTH_CALLBACK_URL ?? 'http://localhost:3000/api/v1/auth/callback',
+      portalCallbackUrl: process.env.PORTAL_AUTH_CALLBACK_URL ?? 'http://localhost:5173/auth/callback',
+    },
+    services: {
+      ingestion: {
+        baseUrl: process.env.INGESTION_API_URL ?? 'http://127.0.0.1:8000',
+      },
+    },
+    channels: {
+      slack: {
+        enabled: process.env.SLACK_ENABLED === 'true',
+        botToken: process.env.SLACK_BOT_TOKEN,
+        appId: process.env.SLACK_APP_ID,
+        signingSecret: process.env.SLACK_SIGNING_SECRET,
+      },
+      teams: {
+        enabled: process.env.TEAMS_ENABLED === 'true',
+        botId: process.env.TEAMS_BOT_ID,
+        botPassword: process.env.TEAMS_BOT_PASSWORD,
+        appId: process.env.TEAMS_APP_ID,
+        tenantId: process.env.TEAMS_TENANT_ID,
+      },
+      email: {
+        enabled: process.env.EMAIL_ENABLED === 'true',
+        tenantId: process.env.EMAIL_TENANT_ID,
+        clientId: process.env.EMAIL_CLIENT_ID,
+        clientSecret: process.env.EMAIL_CLIENT_SECRET,
+        fromAddress: process.env.EMAIL_FROM_ADDRESS,
+        pollingIntervalMinutes: process.env.EMAIL_POLLING_INTERVAL_MINUTES ?? '5',
+      },
+    },
+    session: {
+      ttlSeconds: 1800,
+      maxHistoryMessages: 100,
+    },
+  };
+
+  _config = configSchema.parse(raw);
+  return _config;
+}

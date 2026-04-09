@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "entclaw.fullname" . }}-config
+  labels:
+    {{- include "entclaw.labels" . | nindent 4 }}
+data:
+  DATABASE_URL: {{ .Values.global.env.DATABASE_URL | quote }}
+  REDIS_URL: {{ .Values.global.env.REDIS_URL | quote }}
+  NATS_SERVERS: {{ .Values.global.env.NATS_SERVERS | quote }}
+  AUTH_ISSUER_URL: {{ .Values.global.env.AUTH_ISSUER_URL | quote }}
+  AUTH_AUDIENCE: {{ .Values.global.env.AUTH_AUDIENCE | quote }}
+  PORTAL_AUTH_CALLBACK_URL: {{ .Values.global.env.PORTAL_AUTH_CALLBACK_URL | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.global.env.OTEL_EXPORTER_OTLP_ENDPOINT | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "entclaw.fullname" . }}-secrets
+  labels:
+    {{- include "entclaw.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  AUTH_CLIENT_ID: {{ .Values.global.secrets.AUTH_CLIENT_ID | quote }}
+  AUTH_CLIENT_SECRET: {{ .Values.global.secrets.AUTH_CLIENT_SECRET | quote }}
+  AZURE_OPENAI_KEY: {{ .Values.global.secrets.AZURE_OPENAI_KEY | quote }}
+

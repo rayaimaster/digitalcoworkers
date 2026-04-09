@@ -1,0 +1,33 @@
+{
+  "name": "@entclaw/db",
+  "version": "1.0.0",
+  "description": "Database schema, migrations, and client for EntClaw",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "generate": "node ./scripts/prisma-with-env.cjs generate",
+    "push": "node ./scripts/prisma-with-env.cjs db push",
+    "migrate": "node ./scripts/prisma-with-env.cjs migrate dev",
+    "migrate:deploy": "node ./scripts/prisma-with-env.cjs migrate deploy",
+    "studio": "node ./scripts/prisma-with-env.cjs studio",
+    "clean": "rm -rf dist prisma/.generated"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.9.0",
+    "@entclaw/types": "workspace:*"
+  },
+  "devDependencies": {
+    "prisma": "^5.9.0",
+    "typescript": "^5.3.3"
+  }
+}

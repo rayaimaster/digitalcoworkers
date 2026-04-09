@@ -1,0 +1,32 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+      http:
+
+processors:
+  batch:
+  resource:
+    attributes:
+      - action: upsert
+        key: service.namespace
+        value: entclaw
+
+exporters:
+  logging:
+    verbosity: detailed
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [logging]
+    metrics:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [logging]
+    logs:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [logging]

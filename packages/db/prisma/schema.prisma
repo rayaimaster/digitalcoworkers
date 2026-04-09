@@ -1,0 +1,432 @@
+// ============================================================
+// EntClaw — PostgreSQL Schema (Prisma)
+// ============================================================
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core ─────────────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  config    Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users      User[]
+  sessions   Session[]
+  tickets    Ticket[]
+  auditLogs  AuditLog[]
+  kbSources  KbSource[]
+  kbArticles KbArticle[]
+  kbChunks   KbChunk[]
+  configs    Config[]
+  skills     Skill[]
+  surveyResponses SurveyResponse[]
+  proactiveRules ProactiveRule[]
+  modelRoutingRules    ModelRoutingRule[]
+  approvalRequests     ApprovalRequest[]
+  agentConfigSnapshots AgentConfigSnapshot[]
+  tenantConfigSnapshots TenantConfigSnapshot[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String   @map("tenant_id")
+  externalId   String?  @map("external_id")  // Azure AD OID, Okta ID, etc.
+  email        String
+  displayName  String   @map("display_name")
+  department   String?
+  roleId       String   @map("role_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role      Role      @relation(fields: [roleId], references: [id])
+  sessions  Session[]
+  auditLogs AuditLog[]
+  approvalRequests ApprovalRequest[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique  // platform_admin, tenant_admin, it_admin, it_agent, end_user
+  permissions Json     @default("[]")
+
+  users User[]
+
+  @@map("roles")
+}
+
+model Config {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  key       String
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("configs")
+}
+
+// ─── Sessions & Messages ───────────────────────────────────────
+
+model Session {
+  id           String        @id @default(uuid())
+  tenantId     String        @map("tenant_id")
+  userId       String        @map("user_id")
+  channel      String        // teams | slack | email | web
+  threadId     String        @map("thread_id")
+  state        SessionState  @default(active)
+  priority     Int           @default(3)  // 1=critical, 4=low
+  agentType    String?       @map("agent_type")  // triage | resolver | escalation
+  context      Json          @default("{}")
+  slaResponseBy DateTime?    @map("sla_response_by")
+  slaResolveBy  DateTime?    @map("sla_resolve_by")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  closedAt     DateTime?     @map("closed_at")
+
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id])
+  messages Message[]
+  toolCalls ToolCall[]
+  tickets Ticket[]
+  auditLogs AuditLog[]
+  approvalRequests ApprovalRequest[]
+  surveyResponses SurveyResponse[]
+
+  @@index([tenantId, state, updatedAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([threadId])
+  @@map("sessions")
+}
+
+enum SessionState {
+  created
+  active
+  awaiting_tool  @map("awaiting_tool")
+  awaiting_human @map("awaiting_human")
+  human_active   @map("human_active")
+  resolved
+  closed
+  expired
+}
+
+model Message {
+  id          String   @id @default(uuid())
+  sessionId   String   @map("session_id")
+  role        String   // user | assistant | tool | system
+  content     Json
+  attachments Json     @default("[]")
+  toolCallId  String?  @map("tool_call_id")
+  toolName    String?  @map("tool_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("messages")
+}
+
+model ToolCall {
+  id           String    @id @default(uuid())
+  sessionId    String    @map("session_id")
+  toolName     String    @map("tool_name")
+  inputParams  Json      @map("input_params")
+  outputResult Json?     @map("output_result")
+  status       ToolStatus @default(success)
+  latencyMs    Int?      @map("latency_ms")
+  calledAt     DateTime  @default(now()) @map("called_at")
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("tool_calls")
+}
+
+enum ToolStatus {
+  success
+  failure
+  timeout
+  denied
+}
+
+// ─── ITSM ───────────────────────────────────────────────────
+
+model Ticket {
+  id              String        @id @default(uuid())
+  sessionId       String?       @map("session_id")
+  tenantId        String        @map("tenant_id")
+  externalId      String?       @unique @map("external_id")
+  summary         String
+  description     String?
+  status          TicketStatus  @default(open)
+  priority        Int           @default(3)
+  assignedTeam    String?       @map("assigned_team")
+  assignedAgent   String?       @map("assigned_agent")
+  satisfactionScore Float?       @map("satisfaction_score")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  resolvedAt      DateTime?     @map("resolved_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session Session? @relation(fields: [sessionId], references: [id])
+
+  @@index([tenantId, status, priority])
+  @@map("tickets")
+}
+
+enum TicketStatus {
+  open        @map("open")
+  in_progress @map("in_progress")
+  resolved
+  closed
+}
+
+// ─── Knowledge ───────────────────────────────────────────────
+
+model KbSource {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  sourceType       String   @map("source_type")  // confluence | sharepoint | manual | resolved_ticket
+  connectionConfig Json     @default("{}") @map("connection_config")
+  syncSchedule     String?  @map("sync_schedule")
+  lastSyncAt       DateTime? @map("last_sync_at")
+  status           String   @default("active")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  articles KbArticle[]
+
+  @@index([tenantId, status])
+  @@map("kb_sources")
+}
+
+model KbArticle {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  sourceId         String   @map("source_id")
+  source           String
+  sourceUrl        String?
+  title            String
+  content          String
+  embedding        Float[]   @default([])
+  freshnessScore   Float    @default(1.0) @map("freshness_score")
+  ingestedAt       DateTime @default(now()) @map("ingested_at")
+  sourceUpdatedAt  DateTime? @map("source_updated_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  kbSource KbSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  chunks KbChunk[]
+
+  @@index([tenantId, source])
+  @@index([tenantId, sourceId])
+  @@index([tenantId, title])
+  @@map("kb_articles")
+}
+
+model KbChunk {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  articleId      String   @map("article_id")
+  chunkIndex     Int      @map("chunk_index")
+  content        String
+  embedding      Float[]   @default([])
+  keywordScore   Float?   @map("keyword_score")
+  vectorScore    Float?   @map("vector_score")
+  freshnessScore Float?   @map("freshness_score")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  article KbArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, articleId])
+  @@index([tenantId, chunkIndex])
+  @@map("kb_chunks")
+}
+
+// ─── Audit ───────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  tenantId   String?  @map("tenant_id")
+  sessionId  String?  @map("session_id")
+  userId     String?  @map("user_id")
+  eventType  String   @map("event_type")
+  actor      String   // user | agent | system | admin
+  eventData  Json     @default("{}") @map("event_data")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  session Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([eventType, actor])
+  @@map("audit_logs")
+}
+
+// ─── PII Detection Log ───────────────────────────────────────
+
+model PiiDetection {
+  id          String   @id @default(uuid())
+  sessionId   String?  @map("session_id")
+  tenantId    String?  @map("tenant_id")
+  entityType  String   @map("entity_type")
+  positionStart Int     @map("position_start")
+  positionEnd   Int     @map("position_end")
+  action      String   // detected | redacted | blocked
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([sessionId])
+  @@map("pii_detections")
+}
+
+// ─── Skills Marketplace ───────────────────────────────────────
+
+model Skill {
+  id                  String   @id @default(uuid())
+  tenantId            String?  @map("tenant_id")
+  name                String
+  description         String
+  version             String   @default("1.0.0")
+  author              String
+  trigger             String   // keyword | intent | schedule | event
+  triggerConfig       Json     @default("{}") @map("trigger_config")
+  actions             Json     @default("[]") // ToolDefinition[]
+  requiredPermissions Json     @default("[]") @map("required_permissions")
+  isPublic            Boolean  @default(false) @map("is_public")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, trigger])
+  @@map("skills")
+}
+
+model ModelRoutingRule {
+  id            String   @id @default(uuid())
+  tenantId      String?  @map("tenant_id")
+  scope         String
+  agentType     String?  @map("agent_type")
+  provider      String
+  model         String
+  fallbackChain Json     @default("[]") @map("fallback_chain")
+  conditions    Json     @default("{}")
+  enabled       Boolean  @default(true)
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedBy     String?  @map("updated_by")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scope, enabled])
+  @@map("model_routing_rules")
+}
+
+model ApprovalRequest {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  sessionId        String   @map("session_id")
+  userId           String?  @map("user_id")
+  toolName         String   @map("tool_name")
+  requestedByAgent String   @map("requested_by_agent")
+  requestedByEmail String?  @map("requested_by_email")
+  riskLevel        String   @map("risk_level")
+  justification    String
+  payload          Json     @default("{}")
+  status           String   @default("pending")
+  requestedAt      DateTime @default(now()) @map("requested_at")
+  expiresAt        DateTime? @map("expires_at")
+  resolvedAt       DateTime? @map("resolved_at")
+  resolvedBy       String?  @map("resolved_by")
+  resolutionNotes  String?  @map("resolution_notes")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, requestedAt])
+  @@map("approval_requests")
+}
+
+model AgentConfigSnapshot {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  agentType String   @map("agent_type")
+  config    Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, agentType])
+  @@map("agent_config_snapshots")
+}
+
+model TenantConfigSnapshot {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  configKey   String   @map("config_key")
+  configValue Json     @map("config_value")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedBy   String?  @map("updated_by")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, configKey])
+  @@map("tenant_config_snapshots")
+}
+
+// ─── Survey Responses ────────────────────────────────────────
+
+model SurveyResponse {
+  id          String   @id @default(uuid())
+  sessionId   String   @map("session_id")
+  tenantId    String   @map("tenant_id")
+  resolved    Boolean
+  stars       Int
+  comments    String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("survey_responses")
+}
+
+// ─── Proactive Monitoring Rules ─────────────────────────────
+
+model ProactiveRule {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  alertSource    String   @default("*") @map("alert_source")
+  alertSeverity  String?  @map("alert_severity")
+  channel        String   // teams | slack
+  webhookUrl     String   @map("webhook_url")
+  notifyRoles    Json     @default("[]") @map("notify_roles")
+  escalateP1     Boolean  @default(true) @map("escalate_p1")
+  kbCategory     String?  @map("kb_category")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, alertSource])
+  @@map("proactive_rules")
+}
