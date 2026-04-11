@@ -13,6 +13,9 @@ import type {
   ModelRoutingRule,
   ApprovalRequest,
   ConnectorGovernance,
+  IntegrationTarget,
+  MCPServerConfig,
+  ToolBinding,
 } from '@entclaw/types'
 
 // ── Chat API ──────────────────────────────────────────────────
@@ -65,6 +68,21 @@ export interface ToolCatalogUpsertRequest extends Partial<ManagedToolCatalogItem
   name: string
 }
 
+export interface IntegrationUpsertRequest extends Partial<IntegrationTarget> {
+  name: string
+  kind: IntegrationTarget['kind']
+}
+
+export interface MCPServerUpsertRequest extends Partial<MCPServerConfig> {
+  name: string
+  transport: MCPServerConfig['transport']
+}
+
+export interface ToolBindingUpsertRequest extends Partial<ToolBinding> {
+  toolName: string
+  backendKind: ToolBinding['backendKind']
+}
+
 export type {
   AdminTenant,
   ManagedToolCatalogItem,
@@ -74,6 +92,9 @@ export type {
   ModelRoutingRule,
   ApprovalRequest,
   ConnectorGovernance,
+  IntegrationTarget,
+  MCPServerConfig,
+  ToolBinding,
 }
 
 // ── WebSocket ─────────────────────────────────────────────────

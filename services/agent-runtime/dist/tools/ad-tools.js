@@ -7,6 +7,9 @@ class ADTools {
     accessToken = "";
     tokenExpiry = 0;
     constructor(cfg, log) { this.cfg = cfg; this.log = log; }
+    isConfigured() {
+        return Boolean(this.cfg.tenantId && this.cfg.clientId && this.cfg.clientSecret);
+    }
     async #token() {
         if (this.accessToken && Date.now() < this.tokenExpiry)
             return this.accessToken;

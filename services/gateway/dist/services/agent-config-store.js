@@ -112,7 +112,9 @@ function normalizeToolCatalogItem(base, patch, updatedBy) {
         throw new Error('Tool name is required');
     }
     const now = new Date().toISOString();
-    const runtimeAvailable = base?.runtimeAvailable ?? tool_catalog_js_1.KNOWN_RUNTIME_TOOLS.has(normalizedName);
+    const runtimeAvailable = typeof patch.runtimeAvailable === 'boolean'
+        ? patch.runtimeAvailable
+        : (base?.runtimeAvailable ?? tool_catalog_js_1.KNOWN_RUNTIME_TOOLS.has(normalizedName));
     const fallbackPolicy = {
         toolName: normalizedName,
         category: 'workflow',
@@ -135,8 +137,11 @@ function normalizeToolCatalogItem(base, patch, updatedBy) {
             ? patch.description.trim() || base?.description || normalizedName
             : (base?.description ?? normalizedName),
         enabled: typeof patch.enabled === 'boolean' ? patch.enabled : (base?.enabled ?? true),
-        source: base?.source ?? (runtimeAvailable ? 'builtin' : 'custom'),
+        source: patch.source ?? base?.source ?? (runtimeAvailable ? 'builtin' : 'custom'),
         runtimeAvailable,
+        inputSchema: typeof patch.inputSchema === 'object' && patch.inputSchema != null && !Array.isArray(patch.inputSchema)
+            ? cloneConfig(patch.inputSchema)
+            : base?.inputSchema,
         policy,
         updatedAt: now,
         updatedBy: updatedBy ?? base?.updatedBy,

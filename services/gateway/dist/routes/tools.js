@@ -33,6 +33,9 @@ async function registerToolCatalogRoutes(deps) {
             name: body.name,
             description: body.description,
             enabled: body.enabled,
+            runtimeAvailable: body.runtimeAvailable,
+            source: body.source,
+            inputSchema: body.inputSchema,
             policy: body.policy,
         }, access.identity.email);
         audit.log({

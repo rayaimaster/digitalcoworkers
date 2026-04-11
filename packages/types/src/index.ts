@@ -66,6 +66,8 @@ export interface RBACPermissions {
   canManageConfig: boolean;
   canManageUsers: boolean;
   canManageConnectors: boolean;
+  canManageIntegrations: boolean;
+  canManageMcpServers: boolean;
   canApproveActions: boolean;
   canViewAuditLogs: boolean;
   canManageTenants: boolean;
@@ -82,6 +84,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RBACPermissions> = {
     canManageConfig: true,
     canManageUsers: true,
     canManageConnectors: true,
+    canManageIntegrations: true,
+    canManageMcpServers: true,
     canApproveActions: true,
     canViewAuditLogs: true,
     canManageTenants: true,
@@ -96,6 +100,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RBACPermissions> = {
     canManageConfig: true,
     canManageUsers: true,
     canManageConnectors: true,
+    canManageIntegrations: true,
+    canManageMcpServers: true,
     canApproveActions: true,
     canViewAuditLogs: true,
     canManageTenants: false,
@@ -110,6 +116,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RBACPermissions> = {
     canManageConfig: false,
     canManageUsers: false,
     canManageConnectors: false,
+    canManageIntegrations: false,
+    canManageMcpServers: false,
     canApproveActions: true,
     canViewAuditLogs: true,
     canManageTenants: false,
@@ -124,6 +132,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RBACPermissions> = {
     canManageConfig: false,
     canManageUsers: false,
     canManageConnectors: false,
+    canManageIntegrations: false,
+    canManageMcpServers: false,
     canApproveActions: false,
     canViewAuditLogs: false,
     canManageTenants: false,
@@ -138,6 +148,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RBACPermissions> = {
     canManageConfig: false,
     canManageUsers: false,
     canManageConnectors: false,
+    canManageIntegrations: false,
+    canManageMcpServers: false,
     canApproveActions: false,
     canViewAuditLogs: false,
     canManageTenants: false,
@@ -341,9 +353,130 @@ export interface ManagedToolCatalogItem {
   enabled: boolean;
   source: ToolCatalogSource;
   runtimeAvailable: boolean;
+  inputSchema?: Record<string, unknown>;
   policy: ToolExecutionPolicy;
   updatedAt: string;
   updatedBy?: string;
+}
+
+export type ToolBackendKind = 'direct' | 'mcp';
+export type ToolHealthStatus = 'healthy' | 'degraded' | 'down' | 'unknown' | 'catalog_only';
+export type MCPTransport = 'http_sse' | 'stdio';
+export type IntegrationTargetKind =
+  | 'infra_status_api'
+  | 'cmdb_api'
+  | 'servicenow'
+  | 'entra_graph'
+  | 'knowledge_retrieval'
+  | 'generic_http';
+
+export interface IntegrationTarget {
+  id: string;
+  tenantId: TenantId;
+  name: string;
+  kind: IntegrationTargetKind;
+  enabled: boolean;
+  description?: string;
+  config: Record<string, unknown>;
+  secretRef?: string;
+  healthStatus: ToolHealthStatus;
+  lastCheckedAt?: Date;
+  lastError?: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+export interface MCPDiscoveredTool {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+  namespace?: string;
+  syncedAt: Date;
+}
+
+export interface MCPServerConfig {
+  id: string;
+  tenantId: TenantId;
+  name: string;
+  transport: MCPTransport;
+  endpoint?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  authHeader?: string;
+  authSecretRef?: string;
+  allowedNamespaces: string[];
+  allowedTools: string[];
+  enabled: boolean;
+  healthStatus: ToolHealthStatus;
+  lastSyncAt?: Date;
+  lastError?: string;
+  discoveredTools?: MCPDiscoveredTool[];
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+export interface ToolBinding {
+  id: string;
+  tenantId: TenantId;
+  toolName: string;
+  backendKind: ToolBackendKind;
+  integrationTargetId?: string;
+  mcpServerId?: string;
+  remoteToolName?: string;
+  namespace?: string;
+  enabled: boolean;
+  healthStatus: ToolHealthStatus;
+  readOnly?: boolean;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+export interface NormalizedInfraIncident {
+  id?: string;
+  title: string;
+  severity?: string;
+  startedAt?: string;
+  url?: string;
+}
+
+export interface NormalizedInfraStatus {
+  system: string;
+  status: 'operational' | 'degraded' | 'major_outage' | 'unknown';
+  source: string;
+  checkedAt: string;
+  since?: string;
+  message?: string;
+  incidents: NormalizedInfraIncident[];
+  raw?: Record<string, unknown>;
+}
+
+export interface NormalizedTicketResult {
+  id: string;
+  externalId?: string;
+  action: 'create' | 'update' | 'search' | 'close';
+  source: 'servicenow' | 'jira' | 'unconfigured';
+  status: string;
+  summary?: string;
+  url?: string;
+  count?: number;
+  results?: Array<Record<string, unknown>>;
+  updatedAt: string;
+  raw?: Record<string, unknown>;
+}
+
+export interface NormalizedDirectoryResult {
+  source: 'entra_graph' | 'unconfigured';
+  principal: string;
+  displayName?: string;
+  email?: string;
+  department?: string;
+  jobTitle?: string;
+  location?: string;
+  groups?: Array<Record<string, unknown>>;
+  message?: string;
+  checkedAt: string;
+  raw?: Record<string, unknown>;
 }
 
 export interface ApprovalRequest {
@@ -492,6 +625,10 @@ export type AuditEventType =
   | 'tenant.created' | 'tenant.updated'
   | 'user.created' | 'user.updated'
   | 'connector.governance.updated'
+  | 'integration.updated'
+  | 'mcp.server.updated'
+  | 'mcp.sync.completed'
+  | 'tool.binding.updated'
   | 'tenant.config.updated'
   | 'model.routing.updated'
   | 'kb.source.updated' | 'kb.ingestion.completed';

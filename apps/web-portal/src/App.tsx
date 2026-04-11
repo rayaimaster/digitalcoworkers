@@ -16,6 +16,9 @@ import { ApprovalsPage } from './pages/ApprovalsPage'
 import { TenantsPage } from './pages/TenantsPage'
 import { UsersPage } from './pages/UsersPage'
 import { ConnectorsPage } from './pages/ConnectorsPage'
+import { IntegrationsPage } from './pages/IntegrationsPage'
+import { MCPServersPage } from './pages/MCPServersPage'
+import { ToolBindingsPage } from './pages/ToolBindingsPage'
 import { LoginPage } from './pages/LoginPage'
 import { AuthCallbackPage } from './pages/AuthCallbackPage'
 import { useAuthStore } from './stores/auth'
@@ -71,6 +74,9 @@ export default function App() {
           <Route path="/tenants" element={<TenantsPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/connectors" element={<ConnectorsPage />} />
+          <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/mcp-servers" element={<MCPServersPage />} />
+          <Route path="/tool-bindings" element={<ToolBindingsPage />} />
           <Route path="/models" element={<ModelRoutingPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/audit" element={<AuditPage />} />

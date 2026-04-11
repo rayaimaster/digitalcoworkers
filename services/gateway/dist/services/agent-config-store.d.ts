@@ -5,6 +5,9 @@ type ToolCatalogPatch = {
     name?: string;
     description?: string;
     enabled?: boolean;
+    runtimeAvailable?: boolean;
+    source?: ManagedToolCatalogItem['source'];
+    inputSchema?: Record<string, unknown>;
     policy?: Partial<ToolExecutionPolicy>;
 };
 export declare class AgentConfigStore {

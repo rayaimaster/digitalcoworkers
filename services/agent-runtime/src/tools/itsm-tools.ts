@@ -18,15 +18,22 @@ export class ServiceNowClient {
   private readonly password: string;
   private readonly log: pino.Logger;
 
-  constructor(log: pino.Logger) {
-    this.instanceUrl = process.env.SN_INSTANCE_URL ?? "";
-    this.username = process.env.SN_USERNAME ?? "";
-    this.password = process.env.SN_PASSWORD ?? "";
+  constructor(
+    log: pino.Logger,
+    config?: { instanceUrl?: string; username?: string; password?: string }
+  ) {
+    this.instanceUrl = config?.instanceUrl ?? process.env.SN_INSTANCE_URL ?? "";
+    this.username = config?.username ?? process.env.SN_USERNAME ?? "";
+    this.password = config?.password ?? process.env.SN_PASSWORD ?? "";
     this.log = log;
 
     if (!this.instanceUrl || !this.username || !this.password) {
       this.log.warn("ServiceNow credentials not configured — using stub");
     }
+  }
+
+  isConfigured() {
+    return Boolean(this.instanceUrl && this.username && this.password)
   }
 
   private authHeader(): string {
@@ -162,15 +169,22 @@ export class JiraClient {
   private readonly apiToken: string;
   private readonly log: pino.Logger;
 
-  constructor(log: pino.Logger) {
-    this.jiraUrl = process.env.JIRA_URL ?? "";
-    this.email = process.env.JIRA_EMAIL ?? "";
-    this.apiToken = process.env.JIRA_API_TOKEN ?? "";
+  constructor(
+    log: pino.Logger,
+    config?: { jiraUrl?: string; email?: string; apiToken?: string }
+  ) {
+    this.jiraUrl = config?.jiraUrl ?? process.env.JIRA_URL ?? "";
+    this.email = config?.email ?? process.env.JIRA_EMAIL ?? "";
+    this.apiToken = config?.apiToken ?? process.env.JIRA_API_TOKEN ?? "";
     this.log = log;
 
     if (!this.jiraUrl || !this.email || !this.apiToken) {
       this.log.warn("Jira credentials not configured — using stub");
     }
+  }
+
+  isConfigured() {
+    return Boolean(this.jiraUrl && this.email && this.apiToken)
   }
 
   private authHeader(): string {

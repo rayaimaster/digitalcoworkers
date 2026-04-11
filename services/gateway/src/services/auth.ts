@@ -126,6 +126,8 @@ export class AuthService {
       manage_config:    'canManageConfig',
       manage_users:     'canManageUsers',
       manage_connectors:'canManageConnectors',
+      manage_integrations:'canManageIntegrations',
+      manage_mcp_servers:'canManageMcpServers',
       manage_tenants:   'canManageTenants',
       approve_action:   'canApproveActions',
       view_audit:       'canViewAuditLogs',

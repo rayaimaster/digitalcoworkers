@@ -29,10 +29,14 @@ import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerTenantRoutes } from './routes/tenants.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerConnectorRoutes } from './routes/connectors.js';
+import { registerIntegrationRoutes } from './routes/integrations.js';
+import { registerMcpServerRoutes } from './routes/mcp-servers.js';
+import { registerToolBindingRoutes } from './routes/tool-bindings.js';
 import { SlackAdapter } from './channels/slack.js';
 import { TeamsAdapter } from './channels/teams.js';
 import { EmailAdapter } from './channels/email.js';
 import { loadConfig } from './config/index.js';
+import { MCPAdminService } from './services/mcp-admin-service.js';
 
 loadWorkspaceEnv();
 
@@ -75,6 +79,7 @@ async function main() {
 
   const router = new MessageRouter({ session, auth, nats, audit, log });
   log.info('Message router initialized');
+  const mcpAdmin = new MCPAdminService(log)
 
   const channelHandlers: {
     handleSlackEvent?: (body: Record<string, unknown>) => Promise<void>;
@@ -150,6 +155,9 @@ async function main() {
   await registerTenantRoutes({ fastify, auth, audit, db });
   await registerUserRoutes({ fastify, auth, audit, db });
   await registerConnectorRoutes({ fastify, auth, audit, db });
+  await registerIntegrationRoutes({ fastify, auth, audit, db });
+  await registerMcpServerRoutes({ fastify, auth, audit, db, store: agentConfigs, mcpAdmin });
+  await registerToolBindingRoutes({ fastify, auth, audit, db });
 
   // Health
   const health = new HealthServer({ port: cfg.health.port, log });
@@ -157,6 +165,7 @@ async function main() {
   health.register('nats', () => nats.isHealthy());
   health.register('redis', () => session.isHealthy());
   health.register('agent-configs', () => agentConfigs.isHealthy());
+  health.register('database', () => Boolean(db.prisma));
 
   // Graceful teardown
   const teardown = async (sig: string) => {

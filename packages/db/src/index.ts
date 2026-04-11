@@ -9,14 +9,19 @@ import type {
   ApprovalRequest,
   ChannelId,
   ConnectorGovernance,
+  IntegrationTarget,
   KBSearchQuery,
   KBSearchResult,
+  MCPDiscoveredTool,
+  MCPServerConfig,
   ManagedAgentConfig,
   ManagedUser,
   ModelRoutingRule,
   RoleName,
   Skill,
   TenantConfig,
+  ToolBinding,
+  ToolHealthStatus,
   UserIdentity,
 } from '@entclaw/types'
 
@@ -364,6 +369,301 @@ function chunkToSearchResult(row: DbRow, rank: number): KBSearchResult {
   }
 }
 
+const DEFAULT_INTEGRATION_TARGET_IDS = {
+  knowledge: 'knowledge-default',
+  serviceNow: 'servicenow-default',
+  entra: 'entra-graph-default',
+  infraStatus: 'infra-status-default',
+  cmdb: 'cmdb-default',
+} as const
+
+const DEFAULT_TOOL_BINDINGS: Array<Pick<ToolBinding, 'toolName' | 'backendKind'> & { integrationTargetId?: string }> = [
+  { toolName: 'kb_search', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.knowledge },
+  { toolName: 'doc_search', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.knowledge },
+  { toolName: 'ticket_create', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.serviceNow },
+  { toolName: 'ticket_update', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.serviceNow },
+  { toolName: 'ticket_search', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.serviceNow },
+  { toolName: 'ticket_close', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.serviceNow },
+  { toolName: 'user_lookup', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.entra },
+  { toolName: 'group_membership', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.entra },
+  { toolName: 'password_reset', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.entra },
+  { toolName: 'infra_status', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.infraStatus },
+  { toolName: 'cmdb_lookup', backendKind: 'direct', integrationTargetId: DEFAULT_INTEGRATION_TARGET_IDS.cmdb },
+  { toolName: 'approval_request', backendKind: 'direct' },
+  { toolName: 'escalate_human', backendKind: 'direct' },
+  { toolName: 'notify_channel', backendKind: 'direct' },
+  { toolName: 'pagerduty_create_incident', backendKind: 'direct' },
+  { toolName: 'runbook_execute', backendKind: 'direct' },
+]
+
+function normalizeHealthStatus(value: unknown, fallback: ToolHealthStatus): ToolHealthStatus {
+  return value === 'healthy'
+    || value === 'degraded'
+    || value === 'down'
+    || value === 'unknown'
+    || value === 'catalog_only'
+    ? value
+    : fallback
+}
+
+function defaultIntegrationTargets(tenantId: string): IntegrationTarget[] {
+  const now = new Date()
+  const serviceNowConfigured = Boolean(process.env.SN_INSTANCE_URL && process.env.SN_USERNAME && process.env.SN_PASSWORD)
+  const entraConfigured = Boolean(process.env.ENTRA_TENANT_ID && process.env.ENTRA_CLIENT_ID && process.env.ENTRA_CLIENT_SECRET)
+  const infraConfigured = Boolean(process.env.INFRA_STATUS_API_URL)
+  const cmdbConfigured = Boolean(process.env.CMDB_API_URL || process.env.INFRA_STATUS_API_URL)
+
+  return [
+    {
+      id: DEFAULT_INTEGRATION_TARGET_IDS.knowledge,
+      tenantId,
+      name: 'Knowledge Retrieval',
+      kind: 'knowledge_retrieval',
+      enabled: true,
+      description: 'Built-in PostgreSQL-backed chunk retrieval',
+      config: { backend: 'postgres-fts' },
+      healthStatus: 'healthy',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: DEFAULT_INTEGRATION_TARGET_IDS.serviceNow,
+      tenantId,
+      name: 'ServiceNow',
+      kind: 'servicenow',
+      enabled: serviceNowConfigured,
+      description: 'Direct ServiceNow incident operations',
+      config: { instanceUrl: process.env.SN_INSTANCE_URL ?? '' },
+      secretRef: serviceNowConfigured ? 'env:SN_PASSWORD' : undefined,
+      healthStatus: serviceNowConfigured ? 'unknown' : 'catalog_only',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: DEFAULT_INTEGRATION_TARGET_IDS.entra,
+      tenantId,
+      name: 'Entra Graph',
+      kind: 'entra_graph',
+      enabled: entraConfigured,
+      description: 'Microsoft Graph directory lookups and group membership',
+      config: {
+        tenantId: process.env.ENTRA_TENANT_ID ?? '',
+        clientId: process.env.ENTRA_CLIENT_ID ?? '',
+      },
+      secretRef: entraConfigured ? 'env:ENTRA_CLIENT_SECRET' : undefined,
+      healthStatus: entraConfigured ? 'unknown' : 'catalog_only',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: DEFAULT_INTEGRATION_TARGET_IDS.infraStatus,
+      tenantId,
+      name: 'Infrastructure Status API',
+      kind: 'infra_status_api',
+      enabled: infraConfigured,
+      description: 'Generic HTTP-backed infrastructure health checks',
+      config: {
+        baseUrl: process.env.INFRA_STATUS_API_URL ?? '',
+        authHeader: process.env.INFRA_STATUS_API_AUTH_HEADER ?? '',
+      },
+      healthStatus: infraConfigured ? 'unknown' : 'catalog_only',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: DEFAULT_INTEGRATION_TARGET_IDS.cmdb,
+      tenantId,
+      name: 'CMDB API',
+      kind: 'cmdb_api',
+      enabled: cmdbConfigured,
+      description: 'Generic HTTP-backed CMDB lookups',
+      config: {
+        baseUrl: process.env.CMDB_API_URL ?? process.env.INFRA_STATUS_API_URL ?? '',
+        authHeader: process.env.CMDB_API_AUTH_HEADER ?? process.env.INFRA_STATUS_API_AUTH_HEADER ?? '',
+      },
+      healthStatus: cmdbConfigured ? 'unknown' : 'catalog_only',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+  ]
+}
+
+function defaultToolBindings(tenantId: string): ToolBinding[] {
+  const now = new Date()
+  return DEFAULT_TOOL_BINDINGS.map((binding) => ({
+    id: `${tenantId}:${binding.toolName}`,
+    tenantId,
+    toolName: binding.toolName,
+    backendKind: binding.backendKind,
+    integrationTargetId: binding.integrationTargetId,
+    enabled: true,
+    healthStatus: 'unknown',
+    updatedAt: now,
+    updatedBy: 'system',
+  }))
+}
+
+function mergeById<T extends { id: string }>(defaults: T[], incoming: T[]) {
+  const merged = new Map(defaults.map((item) => [item.id, item] as const))
+  for (const item of incoming) {
+    merged.set(item.id, item)
+  }
+  return [...merged.values()]
+}
+
+function mapStringRecord(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => typeof entry === 'string')
+      .map(([key, entry]) => [key, String(entry)])
+  )
+}
+
+async function readTenantConfigJson<T>(
+  prisma: PrismaClient,
+  tenantId: string,
+  key: string,
+  fallback: T
+): Promise<T> {
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    SELECT value
+    FROM configs
+    WHERE tenant_id = ${tenantId} AND key = ${key}
+    LIMIT 1
+  `
+  return rows[0] ? parseJson<T>(rows[0].value, fallback) : fallback
+}
+
+async function writeTenantConfigJson(
+  prisma: PrismaClient,
+  tenantId: string,
+  key: string,
+  value: unknown
+) {
+  const tenants = new TenantRepository(prisma)
+  await tenants.upsert({
+    id: tenantId,
+    name: defaultTenantName(tenantId),
+    slug: slugifyTenantId(tenantId),
+  })
+  await prisma.$executeRaw`
+    INSERT INTO configs (id, tenant_id, key, value, updated_at)
+    VALUES (gen_random_uuid()::text, ${tenantId}, ${key}, CAST(${JSON.stringify(value)} AS jsonb), NOW())
+    ON CONFLICT (tenant_id, key)
+    DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+  `
+}
+
+function mapIntegrationTarget(row: Record<string, unknown>, tenantId: string): IntegrationTarget | null {
+  const id = typeof row.id === 'string' ? row.id : ''
+  const kind = row.kind
+  if (
+    !id
+    || (kind !== 'infra_status_api'
+      && kind !== 'cmdb_api'
+      && kind !== 'servicenow'
+      && kind !== 'entra_graph'
+      && kind !== 'knowledge_retrieval'
+      && kind !== 'generic_http')
+  ) {
+    return null
+  }
+
+  return {
+    id,
+    tenantId,
+    name: typeof row.name === 'string' ? row.name : id,
+    kind,
+    enabled: typeof row.enabled === 'boolean' ? row.enabled : true,
+    description: typeof row.description === 'string' ? row.description : undefined,
+    config: typeof row.config === 'object' && row.config != null && !Array.isArray(row.config)
+      ? row.config as Record<string, unknown>
+      : {},
+    secretRef: typeof row.secretRef === 'string' ? row.secretRef : undefined,
+    healthStatus: normalizeHealthStatus(row.healthStatus, 'unknown'),
+    lastCheckedAt: row.lastCheckedAt ? asDate(row.lastCheckedAt) : undefined,
+    lastError: typeof row.lastError === 'string' ? row.lastError : undefined,
+    updatedAt: row.updatedAt ? asDate(row.updatedAt) : new Date(),
+    updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : undefined,
+  }
+}
+
+function mapMcpDiscoveredTool(candidate: unknown): MCPDiscoveredTool | null {
+  const row = candidate as Record<string, unknown>
+  const name = typeof row.name === 'string' ? row.name.trim() : ''
+  if (!name) return null
+  return {
+    name,
+    description: typeof row.description === 'string' ? row.description : name,
+    inputSchema: typeof row.inputSchema === 'object' && row.inputSchema != null && !Array.isArray(row.inputSchema)
+      ? row.inputSchema as Record<string, unknown>
+      : undefined,
+    namespace: typeof row.namespace === 'string' ? row.namespace : undefined,
+    syncedAt: row.syncedAt ? asDate(row.syncedAt) : new Date(),
+  }
+}
+
+function mapMcpServer(row: Record<string, unknown>, tenantId: string): MCPServerConfig | null {
+  const id = typeof row.id === 'string' ? row.id : ''
+  const transport = row.transport
+  if (!id || (transport !== 'http_sse' && transport !== 'stdio')) {
+    return null
+  }
+
+  return {
+    id,
+    tenantId,
+    name: typeof row.name === 'string' ? row.name : id,
+    transport,
+    endpoint: typeof row.endpoint === 'string' ? row.endpoint : undefined,
+    command: typeof row.command === 'string' ? row.command : undefined,
+    args: Array.isArray(row.args) ? row.args.map(String) : undefined,
+    env: mapStringRecord(row.env),
+    authHeader: typeof row.authHeader === 'string' ? row.authHeader : undefined,
+    authSecretRef: typeof row.authSecretRef === 'string' ? row.authSecretRef : undefined,
+    allowedNamespaces: Array.isArray(row.allowedNamespaces) ? row.allowedNamespaces.map(String) : [],
+    allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools.map(String) : [],
+    enabled: typeof row.enabled === 'boolean' ? row.enabled : true,
+    healthStatus: normalizeHealthStatus(row.healthStatus, 'unknown'),
+    lastSyncAt: row.lastSyncAt ? asDate(row.lastSyncAt) : undefined,
+    lastError: typeof row.lastError === 'string' ? row.lastError : undefined,
+    discoveredTools: Array.isArray(row.discoveredTools)
+      ? row.discoveredTools.flatMap((tool) => {
+          const mapped = mapMcpDiscoveredTool(tool)
+          return mapped ? [mapped] : []
+        })
+      : [],
+    updatedAt: row.updatedAt ? asDate(row.updatedAt) : new Date(),
+    updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : undefined,
+  }
+}
+
+function mapToolBinding(row: Record<string, unknown>, tenantId: string): ToolBinding | null {
+  const id = typeof row.id === 'string' ? row.id : ''
+  const toolName = typeof row.toolName === 'string' ? row.toolName.trim() : ''
+  const backendKind = row.backendKind
+  if (!id || !toolName || (backendKind !== 'direct' && backendKind !== 'mcp')) {
+    return null
+  }
+
+  return {
+    id,
+    tenantId,
+    toolName,
+    backendKind,
+    integrationTargetId: typeof row.integrationTargetId === 'string' ? row.integrationTargetId : undefined,
+    mcpServerId: typeof row.mcpServerId === 'string' ? row.mcpServerId : undefined,
+    remoteToolName: typeof row.remoteToolName === 'string' ? row.remoteToolName : undefined,
+    namespace: typeof row.namespace === 'string' ? row.namespace : undefined,
+    enabled: typeof row.enabled === 'boolean' ? row.enabled : true,
+    healthStatus: normalizeHealthStatus(row.healthStatus, 'unknown'),
+    readOnly: typeof row.readOnly === 'boolean' ? row.readOnly : undefined,
+    updatedAt: row.updatedAt ? asDate(row.updatedAt) : new Date(),
+    updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : undefined,
+  }
+}
+
 export class SkillRepository {
   constructor(private readonly prisma = getPrismaClient()) {}
 
@@ -698,6 +998,160 @@ export class ApprovalRepository {
         state = EXCLUDED.state,
         updated_at = NOW()
     `
+  }
+}
+
+export class IntegrationRepository {
+  constructor(private readonly prisma = getPrismaClient()) {}
+
+  async list(tenantId: string): Promise<IntegrationTarget[]> {
+    const defaults = defaultIntegrationTargets(tenantId)
+    const stored = await readTenantConfigJson<Array<Record<string, unknown>>>(
+      this.prisma,
+      tenantId,
+      'integration_targets',
+      []
+    )
+    const parsed = stored.flatMap((candidate) => {
+      const item = mapIntegrationTarget(candidate, tenantId)
+      return item ? [item] : []
+    })
+    return mergeById(defaults, parsed).sort((left, right) => left.name.localeCompare(right.name))
+  }
+
+  async get(tenantId: string, id: string): Promise<IntegrationTarget | null> {
+    const items = await this.list(tenantId)
+    return items.find((item) => item.id === id) ?? null
+  }
+
+  async upsert(
+    tenantId: string,
+    input: Omit<IntegrationTarget, 'tenantId' | 'updatedAt'> & { updatedAt?: Date }
+  ) {
+    const items = await this.list(tenantId)
+    const updatedAt = input.updatedAt ?? new Date()
+    const next: IntegrationTarget = {
+      ...input,
+      tenantId,
+      updatedAt,
+    }
+    const merged = [...items.filter((item) => item.id !== input.id), next]
+    await writeTenantConfigJson(this.prisma, tenantId, 'integration_targets', merged)
+    return next
+  }
+
+  async delete(tenantId: string, id: string) {
+    const items = await this.list(tenantId)
+    const next = items.filter((item) => item.id !== id && !Object.values(DEFAULT_INTEGRATION_TARGET_IDS).includes(item.id as typeof DEFAULT_INTEGRATION_TARGET_IDS[keyof typeof DEFAULT_INTEGRATION_TARGET_IDS]))
+    if (items.some((item) => item.id === id && Object.values(DEFAULT_INTEGRATION_TARGET_IDS).includes(item.id as typeof DEFAULT_INTEGRATION_TARGET_IDS[keyof typeof DEFAULT_INTEGRATION_TARGET_IDS]))) {
+      const defaults = defaultIntegrationTargets(tenantId)
+      const restored = defaults.find((item) => item.id === id)
+      if (restored) {
+        await writeTenantConfigJson(
+          this.prisma,
+          tenantId,
+          'integration_targets',
+          mergeById(next, [restored])
+        )
+        return restored
+      }
+    }
+    await writeTenantConfigJson(this.prisma, tenantId, 'integration_targets', next)
+    return null
+  }
+}
+
+export class MCPServerRepository {
+  constructor(private readonly prisma = getPrismaClient()) {}
+
+  async list(tenantId: string): Promise<MCPServerConfig[]> {
+    const stored = await readTenantConfigJson<Array<Record<string, unknown>>>(
+      this.prisma,
+      tenantId,
+      'mcp_servers',
+      []
+    )
+    return stored.flatMap((candidate) => {
+      const item = mapMcpServer(candidate, tenantId)
+      return item ? [item] : []
+    }).sort((left, right) => left.name.localeCompare(right.name))
+  }
+
+  async get(tenantId: string, id: string): Promise<MCPServerConfig | null> {
+    const items = await this.list(tenantId)
+    return items.find((item) => item.id === id) ?? null
+  }
+
+  async upsert(
+    tenantId: string,
+    input: Omit<MCPServerConfig, 'tenantId' | 'updatedAt'> & { updatedAt?: Date }
+  ) {
+    const items = await this.list(tenantId)
+    const next: MCPServerConfig = {
+      ...input,
+      tenantId,
+      updatedAt: input.updatedAt ?? new Date(),
+    }
+    await writeTenantConfigJson(
+      this.prisma,
+      tenantId,
+      'mcp_servers',
+      [...items.filter((item) => item.id !== input.id), next]
+    )
+    return next
+  }
+
+  async delete(tenantId: string, id: string) {
+    const items = await this.list(tenantId)
+    await writeTenantConfigJson(
+      this.prisma,
+      tenantId,
+      'mcp_servers',
+      items.filter((item) => item.id !== id)
+    )
+  }
+}
+
+export class ToolBindingRepository {
+  constructor(private readonly prisma = getPrismaClient()) {}
+
+  async list(tenantId: string): Promise<ToolBinding[]> {
+    const defaults = defaultToolBindings(tenantId)
+    const stored = await readTenantConfigJson<Array<Record<string, unknown>>>(
+      this.prisma,
+      tenantId,
+      'tool_bindings',
+      []
+    )
+    const parsed = stored.flatMap((candidate) => {
+      const item = mapToolBinding(candidate, tenantId)
+      return item ? [item] : []
+    })
+    return mergeById(defaults, parsed).sort((left, right) => left.toolName.localeCompare(right.toolName))
+  }
+
+  async getByTool(tenantId: string, toolName: string): Promise<ToolBinding | null> {
+    const items = await this.list(tenantId)
+    return items.find((item) => item.toolName === toolName) ?? null
+  }
+
+  async upsert(
+    tenantId: string,
+    input: Omit<ToolBinding, 'tenantId' | 'updatedAt'> & { updatedAt?: Date }
+  ) {
+    const items = await this.list(tenantId)
+    const next: ToolBinding = {
+      ...input,
+      tenantId,
+      updatedAt: input.updatedAt ?? new Date(),
+    }
+    await writeTenantConfigJson(
+      this.prisma,
+      tenantId,
+      'tool_bindings',
+      [...items.filter((item) => item.id !== next.id && item.toolName !== next.toolName), next]
+    )
+    return next
   }
 }
 
@@ -1059,6 +1513,9 @@ export class DatabaseService {
   readonly models = new ModelRoutingRepository(this.prisma)
   readonly approvals = new ApprovalRepository(this.prisma)
   readonly connectors = new ConnectorGovernanceRepository(this.prisma)
+  readonly integrations = new IntegrationRepository(this.prisma)
+  readonly mcpServers = new MCPServerRepository(this.prisma)
+  readonly toolBindings = new ToolBindingRepository(this.prisma)
   readonly tenantConfigs = new TenantConfigRepository(this.prisma)
   readonly knowledge = new KnowledgeRepository(this.prisma)
 }

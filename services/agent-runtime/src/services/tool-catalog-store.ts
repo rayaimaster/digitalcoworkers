@@ -54,6 +54,9 @@ export class ToolCatalogStore {
           enabled: typeof tool.enabled === 'boolean' ? tool.enabled : true,
           source: tool.source === 'custom' ? 'custom' : 'builtin',
           runtimeAvailable: typeof tool.runtimeAvailable === 'boolean' ? tool.runtimeAvailable : true,
+          inputSchema: typeof tool.inputSchema === 'object' && tool.inputSchema != null && !Array.isArray(tool.inputSchema)
+            ? tool.inputSchema as Record<string, unknown>
+            : undefined,
           policy: {
             ...policy,
             toolName: name,

@@ -52,7 +52,8 @@ export class AgentOrchestrator {
     const tenantId = envelope.tenantId;
     const userId = envelope.identity?.email ?? envelope.identity?.userId ?? envelope.userId;
     const text = envelope.content.text ?? "";
-    await this.tools.hydrateTenantCatalog(tenantId);
+    await this.tools.hydrateTenantCatalog?.(tenantId);
+    await this.tools.hydrateTenantExecutionBindings?.(tenantId);
     const definitions = await this.#loadDefinitions(tenantId);
 
     const triageOutcome = definitions.triage.config.enabled
@@ -138,7 +139,8 @@ export class AgentOrchestrator {
       return;
     }
 
-    await this.tools.hydrateTenantCatalog(resumePayload.continuation.envelope.tenantId);
+    await this.tools.hydrateTenantCatalog?.(resumePayload.continuation.envelope.tenantId);
+    await this.tools.hydrateTenantExecutionBindings?.(resumePayload.continuation.envelope.tenantId);
 
     await this.loop.resumeAfterApproval({
       sessionId: resumePayload.continuation.sessionId ?? opts.sessionId,

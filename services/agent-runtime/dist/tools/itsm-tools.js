@@ -7,14 +7,17 @@ class ServiceNowClient {
     username;
     password;
     log;
-    constructor(log) {
-        this.instanceUrl = process.env.SN_INSTANCE_URL ?? "";
-        this.username = process.env.SN_USERNAME ?? "";
-        this.password = process.env.SN_PASSWORD ?? "";
+    constructor(log, config) {
+        this.instanceUrl = config?.instanceUrl ?? process.env.SN_INSTANCE_URL ?? "";
+        this.username = config?.username ?? process.env.SN_USERNAME ?? "";
+        this.password = config?.password ?? process.env.SN_PASSWORD ?? "";
         this.log = log;
         if (!this.instanceUrl || !this.username || !this.password) {
             this.log.warn("ServiceNow credentials not configured — using stub");
         }
+    }
+    isConfigured() {
+        return Boolean(this.instanceUrl && this.username && this.password);
     }
     authHeader() {
         return "Basic " + Buffer.from(`${this.username}:${this.password}`).toString("base64");
@@ -125,14 +128,17 @@ class JiraClient {
     email;
     apiToken;
     log;
-    constructor(log) {
-        this.jiraUrl = process.env.JIRA_URL ?? "";
-        this.email = process.env.JIRA_EMAIL ?? "";
-        this.apiToken = process.env.JIRA_API_TOKEN ?? "";
+    constructor(log, config) {
+        this.jiraUrl = config?.jiraUrl ?? process.env.JIRA_URL ?? "";
+        this.email = config?.email ?? process.env.JIRA_EMAIL ?? "";
+        this.apiToken = config?.apiToken ?? process.env.JIRA_API_TOKEN ?? "";
         this.log = log;
         if (!this.jiraUrl || !this.email || !this.apiToken) {
             this.log.warn("Jira credentials not configured — using stub");
         }
+    }
+    isConfigured() {
+        return Boolean(this.jiraUrl && this.email && this.apiToken);
     }
     authHeader() {
         return "Basic " + Buffer.from(`${this.email}:${this.apiToken}`).toString("base64");

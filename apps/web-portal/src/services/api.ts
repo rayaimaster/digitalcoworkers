@@ -11,6 +11,12 @@ import type {
   AdminTenant,
   ManagedUser,
   ToolCatalogUpsertRequest,
+  IntegrationTarget,
+  MCPServerConfig,
+  ToolBinding,
+  IntegrationUpsertRequest,
+  MCPServerUpsertRequest,
+  ToolBindingUpsertRequest,
 } from '../types/api'
 
 function readStoredToken() {
@@ -152,5 +158,38 @@ export const api = {
     request<{ success: boolean; data: ConnectorGovernance[] }>(`/api/v1/admin/connectors${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
       method: 'PUT',
       body: JSON.stringify({ connectors }),
+    }),
+  getIntegrations: (tenantId?: string) =>
+    request<{ success: boolean; data: IntegrationTarget[] }>(`/api/v1/admin/integrations${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`),
+  upsertIntegration: (body: IntegrationUpsertRequest, tenantId?: string) =>
+    request<{ success: boolean; data: IntegrationTarget }>(`/api/v1/admin/integrations${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteIntegration: (id: string, tenantId?: string) =>
+    request<{ success: boolean; data: IntegrationTarget | null }>(`/api/v1/admin/integrations/${encodeURIComponent(id)}${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'DELETE',
+    }),
+  getMcpServers: (tenantId?: string) =>
+    request<{ success: boolean; data: MCPServerConfig[] }>(`/api/v1/admin/mcp/servers${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`),
+  upsertMcpServer: (body: MCPServerUpsertRequest, tenantId?: string) =>
+    request<{ success: boolean; data: MCPServerConfig }>(`/api/v1/admin/mcp/servers${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteMcpServer: (id: string, tenantId?: string) =>
+    request<{ success: boolean }>(`/api/v1/admin/mcp/servers/${encodeURIComponent(id)}${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'DELETE',
+    }),
+  syncMcpServerTools: (id: string, tenantId?: string) =>
+    request<{ success: boolean; data: { server: MCPServerConfig; tools: Array<Record<string, unknown>> } }>(`/api/v1/admin/mcp/servers/${encodeURIComponent(id)}/sync-tools${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'POST',
+    }),
+  getToolBindings: (tenantId?: string) =>
+    request<{ success: boolean; data: ToolBinding[] }>(`/api/v1/admin/tools/bindings${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`),
+  updateToolBindings: (bindings: ToolBindingUpsertRequest[], tenantId?: string) =>
+    request<{ success: boolean; data: ToolBinding[] }>(`/api/v1/admin/tools/bindings${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, {
+      method: 'PUT',
+      body: JSON.stringify({ bindings }),
     }),
 }

@@ -39,6 +39,9 @@ type ToolCatalogPatch = {
   name?: string;
   description?: string;
   enabled?: boolean;
+  runtimeAvailable?: boolean;
+  source?: ManagedToolCatalogItem['source'];
+  inputSchema?: Record<string, unknown>;
   policy?: Partial<ToolExecutionPolicy>;
 };
 
@@ -170,7 +173,9 @@ function normalizeToolCatalogItem(
   }
 
   const now = new Date().toISOString();
-  const runtimeAvailable = base?.runtimeAvailable ?? KNOWN_RUNTIME_TOOLS.has(normalizedName);
+  const runtimeAvailable = typeof patch.runtimeAvailable === 'boolean'
+    ? patch.runtimeAvailable
+    : (base?.runtimeAvailable ?? KNOWN_RUNTIME_TOOLS.has(normalizedName));
   const fallbackPolicy: ToolExecutionPolicy = {
     toolName: normalizedName,
     category: 'workflow',
@@ -195,8 +200,11 @@ function normalizeToolCatalogItem(
       ? patch.description.trim() || base?.description || normalizedName
       : (base?.description ?? normalizedName),
     enabled: typeof patch.enabled === 'boolean' ? patch.enabled : (base?.enabled ?? true),
-    source: base?.source ?? (runtimeAvailable ? 'builtin' : 'custom'),
+    source: patch.source ?? base?.source ?? (runtimeAvailable ? 'builtin' : 'custom'),
     runtimeAvailable,
+    inputSchema: typeof patch.inputSchema === 'object' && patch.inputSchema != null && !Array.isArray(patch.inputSchema)
+      ? cloneConfig(patch.inputSchema)
+      : base?.inputSchema,
     policy,
     updatedAt: now,
     updatedBy: updatedBy ?? base?.updatedBy,

@@ -34,10 +34,14 @@ const approvals_js_1 = require("./routes/approvals.js");
 const tenants_js_1 = require("./routes/tenants.js");
 const users_js_1 = require("./routes/users.js");
 const connectors_js_1 = require("./routes/connectors.js");
+const integrations_js_1 = require("./routes/integrations.js");
+const mcp_servers_js_1 = require("./routes/mcp-servers.js");
+const tool_bindings_js_1 = require("./routes/tool-bindings.js");
 const slack_js_1 = require("./channels/slack.js");
 const teams_js_1 = require("./channels/teams.js");
 const email_js_1 = require("./channels/email.js");
 const index_js_2 = require("./config/index.js");
+const mcp_admin_service_js_1 = require("./services/mcp-admin-service.js");
 (0, db_1.loadWorkspaceEnv)();
 const log = (0, pino_1.default)({
     level: process.env.LOG_LEVEL ?? 'info',
@@ -72,6 +76,7 @@ async function main() {
     log.info('Auth service initialized');
     const router = new message_router_js_1.MessageRouter({ session, auth, nats, audit, log });
     log.info('Message router initialized');
+    const mcpAdmin = new mcp_admin_service_js_1.MCPAdminService(log);
     const channelHandlers = {};
     const slackCfg = cfg.channels?.slack;
     if (slackCfg?.enabled) {
@@ -139,12 +144,16 @@ async function main() {
     await (0, tenants_js_1.registerTenantRoutes)({ fastify, auth, audit, db });
     await (0, users_js_1.registerUserRoutes)({ fastify, auth, audit, db });
     await (0, connectors_js_1.registerConnectorRoutes)({ fastify, auth, audit, db });
+    await (0, integrations_js_1.registerIntegrationRoutes)({ fastify, auth, audit, db });
+    await (0, mcp_servers_js_1.registerMcpServerRoutes)({ fastify, auth, audit, db, store: agentConfigs, mcpAdmin });
+    await (0, tool_bindings_js_1.registerToolBindingRoutes)({ fastify, auth, audit, db });
     // Health
     const health = new health_js_1.HealthServer({ port: cfg.health.port, log });
     await health.start();
     health.register('nats', () => nats.isHealthy());
     health.register('redis', () => session.isHealthy());
     health.register('agent-configs', () => agentConfigs.isHealthy());
+    health.register('database', () => Boolean(db.prisma));
     // Graceful teardown
     const teardown = async (sig) => {
         log.info({ sig }, 'Teardown signal received');

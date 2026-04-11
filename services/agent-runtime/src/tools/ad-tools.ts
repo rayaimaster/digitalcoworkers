@@ -10,6 +10,10 @@ export class ADTools {
 
   constructor(cfg: ADConfig, log: pino.Logger) { this.cfg = cfg; this.log = log; }
 
+  isConfigured() {
+    return Boolean(this.cfg.tenantId && this.cfg.clientId && this.cfg.clientSecret)
+  }
+
   async #token(): Promise<string> {
     if (this.accessToken && Date.now() < this.tokenExpiry) return this.accessToken;
     const { tenantId, clientId, clientSecret } = this.cfg;

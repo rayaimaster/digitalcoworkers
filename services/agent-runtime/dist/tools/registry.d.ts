@@ -6,6 +6,8 @@ import type { ApprovalService } from "../services/approval-service.js";
 import type { ApprovalContinuationState } from "../agents/definitions.js";
 import type { ToolCatalogStore } from "../services/tool-catalog-store.js";
 import { RunbookExecutor } from "./runbook-executor.js";
+import { InfraTools } from "./infra-tools.js";
+import { MCPBridge } from "../services/mcp-bridge.js";
 interface ToolExecutor {
     name: string;
     description: string;
@@ -38,6 +40,8 @@ export declare class ToolRegistry {
     readonly nats?: NATSBus;
     readonly catalogStore?: ToolCatalogStore;
     readonly runbooks: RunbookExecutor;
+    readonly infraTools: InfraTools;
+    readonly mcpBridge: MCPBridge;
     constructor(log: pino.Logger, deps?: {
         db?: DatabaseService;
         approvals?: ApprovalService;
@@ -45,6 +49,7 @@ export declare class ToolRegistry {
         catalogStore?: ToolCatalogStore;
     });
     hydrateTenantCatalog(tenantId?: string): Promise<void>;
+    hydrateTenantExecutionBindings(tenantId?: string): Promise<void>;
     execute(opts: {
         name: string;
         args: Record<string, unknown>;

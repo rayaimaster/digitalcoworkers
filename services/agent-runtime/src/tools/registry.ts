@@ -9,8 +9,11 @@ import { permissionsForRole } from "@entclaw/types";
 import type {
   AgentType,
   ChannelId,
+  IntegrationTarget,
   ManagedToolCatalogItem,
+  MCPServerConfig,
   ToolExecutionPolicy,
+  ToolBinding,
   UserIdentity,
 } from "@entclaw/types";
 import type { DatabaseService } from "@entclaw/db";
@@ -20,6 +23,10 @@ import type { ApprovalService } from "../services/approval-service.js";
 import type { ApprovalContinuationState } from "../agents/definitions.js";
 import type { ToolCatalogStore } from "../services/tool-catalog-store.js";
 import { RunbookExecutor, runbookToolDefinition } from "./runbook-executor.js";
+import { ServiceNowClient } from "./itsm-tools.js";
+import { ADTools } from "./ad-tools.js";
+import { InfraTools } from "./infra-tools.js";
+import { MCPBridge } from "../services/mcp-bridge.js";
 
 interface ToolExecutor {
   name: string;
@@ -67,12 +74,16 @@ export class ToolRegistry {
   readonly #tools = new Map<string, ToolExecutor>();
   readonly #rateLimitWindows = new Map<string, number[]>();
   readonly #tenantCatalog = new Map<string, Map<string, ManagedToolCatalogItem>>();
+  readonly #tenantBindings = new Map<string, Map<string, ToolBinding>>();
+  readonly #tenantMcpServers = new Map<string, Map<string, MCPServerConfig>>();
   readonly log: pino.Logger;
   readonly db?: DatabaseService;
   readonly approvals?: ApprovalService;
   readonly nats?: NATSBus;
   readonly catalogStore?: ToolCatalogStore;
   readonly runbooks: RunbookExecutor;
+  readonly infraTools: InfraTools;
+  readonly mcpBridge: MCPBridge;
 
   constructor(log: pino.Logger, deps?: {
     db?: DatabaseService;
@@ -85,6 +96,8 @@ export class ToolRegistry {
     this.approvals = deps?.approvals;
     this.nats = deps?.nats;
     this.catalogStore = deps?.catalogStore;
+    this.infraTools = new InfraTools(log);
+    this.mcpBridge = new MCPBridge(log);
     this.runbooks = new RunbookExecutor({
       natsPublish: async (subject, data) => {
         if (this.nats) {
@@ -105,6 +118,22 @@ export class ToolRegistry {
     this.#tenantCatalog.set(
       tenantId,
       new Map(items.map((item) => [item.name, item] as const))
+    );
+  }
+
+  async hydrateTenantExecutionBindings(tenantId?: string) {
+    if (!tenantId || !this.db) return;
+    const [bindings, mcpServers] = await Promise.all([
+      this.db.toolBindings.list(tenantId),
+      this.db.mcpServers.list(tenantId),
+    ]);
+    this.#tenantBindings.set(
+      tenantId,
+      new Map(bindings.map((binding) => [binding.toolName, binding] as const))
+    );
+    this.#tenantMcpServers.set(
+      tenantId,
+      new Map(mcpServers.map((server) => [server.id, server] as const))
     );
   }
 
@@ -219,19 +248,9 @@ export class ToolRegistry {
         riskLevel: "medium",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { summary, description, priority, category, requesterEmail, requesterName } = args as Record<string, unknown>;
-        this.log.info({ summary, priority, category }, "[ticket_create]");
-        const ticketId = randomId("INC");
-        return JSON.stringify({
-          id: ticketId,
-          summary,
-          description,
-          status: "open",
-          priority: priority ?? 3,
-          requesterEmail,
-          requesterName,
-        });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[ticket_create]");
+        return JSON.stringify(await this.#executeManagedTool("ticket_create", args, context));
       },
     });
 
@@ -262,10 +281,9 @@ export class ToolRegistry {
         riskLevel: "medium",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { ticketId, status, assignedAgent, notes } = args as Record<string, unknown>;
-        this.log.info({ ticketId, status }, "[ticket_update]");
-        return JSON.stringify({ id: ticketId, status: status ?? "in_progress", assignedAgent, notes });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[ticket_update]");
+        return JSON.stringify(await this.#executeManagedTool("ticket_update", args, context));
       },
     });
 
@@ -294,10 +312,9 @@ export class ToolRegistry {
         riskLevel: "low",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { query, status, assignee } = args as Record<string, unknown>;
-        this.log.info({ query, status, assignee }, "[ticket_search]");
-        return JSON.stringify({ tickets: [], total: 0 });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[ticket_search]");
+        return JSON.stringify(await this.#executeManagedTool("ticket_search", args, context));
       },
     });
 
@@ -327,10 +344,9 @@ export class ToolRegistry {
         riskLevel: "high",
         auditEvents: ["tool.called", "approval.requested"],
       },
-      execute: async (args) => {
-        const { ticketId, resolution } = args as { ticketId: string; resolution?: string };
-        this.log.info({ ticketId }, "[ticket_close]");
-        return JSON.stringify({ id: ticketId, status: "closed", resolution: resolution ?? "Closed by AI workflow" });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[ticket_close]");
+        return JSON.stringify(await this.#executeManagedTool("ticket_close", args, context));
       },
     });
 
@@ -359,10 +375,9 @@ export class ToolRegistry {
         riskLevel: "low",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { email, userId } = args as { email?: string; userId?: string };
-        this.log.info({ email, userId }, "[user_lookup]");
-        return JSON.stringify({ email: email ?? userId, department: "Engineering", displayName: "User", manager: "j.smith@corp.io", location: "NYC" });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[user_lookup]");
+        return JSON.stringify(await this.#executeManagedTool("user_lookup", args, context));
       },
     });
 
@@ -391,10 +406,9 @@ export class ToolRegistry {
         riskLevel: "low",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { userId, email } = args as { userId?: string; email?: string };
-        this.log.info({ userId, email }, "[group_membership]");
-        return JSON.stringify({ groups: ["IT-Support", "Engineering"], total: 2 });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[group_membership]");
+        return JSON.stringify(await this.#executeManagedTool("group_membership", args, context));
       },
     });
 
@@ -423,10 +437,9 @@ export class ToolRegistry {
         riskLevel: "high",
         auditEvents: ["tool.called", "approval.requested"],
       },
-      execute: async (args) => {
-        const { email, userId } = args as { email?: string; userId?: string };
-        this.log.info({ email, userId }, "[password_reset]");
-        return JSON.stringify({ initiated: true, email, message: "Password reset email sent" });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[password_reset]");
+        return JSON.stringify(await this.#executeManagedTool("password_reset", args, context));
       },
     });
 
@@ -455,10 +468,9 @@ export class ToolRegistry {
         riskLevel: "low",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { system } = args as { system: string };
-        this.log.info({ system }, "[infra_status]");
-        return JSON.stringify({ system, status: "operational", since: new Date().toISOString(), incidents: [] });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[infra_status]");
+        return JSON.stringify(await this.#executeManagedTool("infra_status", args, context));
       },
     });
 
@@ -487,16 +499,9 @@ export class ToolRegistry {
         riskLevel: "low",
         auditEvents: ["tool.called"],
       },
-      execute: async (args) => {
-        const { system, ciId } = args as { system?: string; ciId?: string };
-        this.log.info({ system, ciId }, "[cmdb_lookup]");
-        return JSON.stringify({
-          id: ciId ?? randomId("CI"),
-          system: system ?? "unknown",
-          ownerTeam: "Network Operations",
-          environment: "production",
-          criticality: "high",
-        });
+      execute: async (args, context) => {
+        this.log.info({ args }, "[cmdb_lookup]");
+        return JSON.stringify(await this.#executeManagedTool("cmdb_lookup", args, context));
       },
     });
 
@@ -688,6 +693,21 @@ export class ToolRegistry {
     return this.#tenantCatalog.get(tenantId)?.get(toolName);
   }
 
+  #binding(tenantId?: string, toolName?: string) {
+    if (!tenantId || !toolName) return undefined;
+    return this.#tenantBindings.get(tenantId)?.get(toolName);
+  }
+
+  async #directIntegration(tenantId: string | undefined, binding?: ToolBinding) {
+    if (!tenantId || !binding?.integrationTargetId || !this.db) return null;
+    return await this.db.integrations.get(tenantId, binding.integrationTargetId);
+  }
+
+  #mcpServer(tenantId?: string, binding?: ToolBinding) {
+    if (!tenantId || !binding?.mcpServerId) return undefined;
+    return this.#tenantMcpServers.get(tenantId)?.get(binding.mcpServerId);
+  }
+
   #resolvePolicy(tool: ToolExecutor, tenantId?: string) {
     return this.#catalogItem(tenantId, tool.name)?.policy ?? tool.policy;
   }
@@ -699,6 +719,219 @@ export class ToolRegistry {
 
   #describeTool(tool: ToolExecutor, tenantId?: string) {
     return this.#catalogItem(tenantId, tool.name)?.description ?? tool.description;
+  }
+
+  async #executeManagedTool(
+    toolName: string,
+    args: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ) {
+    const binding = this.#binding(context.tenantId, toolName);
+    if (binding?.enabled === false) {
+      throw new Error(`Tool binding disabled for ${toolName}`);
+    }
+
+    if (binding?.backendKind === "mcp") {
+      const server = this.#mcpServer(context.tenantId, binding);
+      if (!server || !server.enabled) {
+        throw new Error(`MCP backend is not available for ${toolName}`);
+      }
+      return await this.mcpBridge.callTool(server, binding.remoteToolName ?? toolName, args);
+    }
+
+    const integration = await this.#directIntegration(context.tenantId, binding);
+    return await this.#executeDirectTool(toolName, args, context, binding, integration ?? undefined);
+  }
+
+  async #executeDirectTool(
+    toolName: string,
+    args: Record<string, unknown>,
+    context: ToolExecutionContext,
+    binding?: ToolBinding,
+    integration?: IntegrationTarget | null,
+  ) {
+    switch (toolName) {
+      case "ticket_create": {
+        const client = new ServiceNowClient(this.log, {
+          instanceUrl: typeof integration?.config?.instanceUrl === "string" ? String(integration.config.instanceUrl) : undefined,
+          username: typeof integration?.config?.username === "string" ? String(integration.config.username) : undefined,
+          password: typeof integration?.config?.password === "string" ? String(integration.config.password) : undefined,
+        });
+        if (!integration?.enabled || !client.isConfigured()) {
+          return {
+            id: String(args.summary ?? "ticket"),
+            action: "create",
+            source: "unconfigured",
+            status: "unconfigured",
+            summary: typeof args.summary === "string" ? args.summary : undefined,
+            updatedAt: new Date().toISOString(),
+            raw: { reason: "ServiceNow integration is not configured." },
+          };
+        }
+        const created = await client.ticketCreate({
+          caller: context.identity?.email,
+          shortDescription: String(args.summary ?? "Untitled issue"),
+          description: String(args.description ?? ""),
+          priority: typeof args.priority === "number" ? args.priority : 3,
+          category: typeof args.category === "string" ? args.category : undefined,
+        });
+        return {
+          id: created.id,
+          externalId: created.sysId,
+          action: "create",
+          source: "servicenow",
+          status: created.status,
+          summary: typeof args.summary === "string" ? args.summary : undefined,
+          updatedAt: new Date().toISOString(),
+          raw: created,
+        };
+      }
+      case "ticket_update": {
+        const client = new ServiceNowClient(this.log, {
+          instanceUrl: typeof integration?.config?.instanceUrl === "string" ? String(integration.config.instanceUrl) : undefined,
+          username: typeof integration?.config?.username === "string" ? String(integration.config.username) : undefined,
+          password: typeof integration?.config?.password === "string" ? String(integration.config.password) : undefined,
+        });
+        if (!integration?.enabled || !client.isConfigured()) {
+          return {
+            id: String(args.ticketId ?? "ticket"),
+            action: "update",
+            source: "unconfigured",
+            status: "unconfigured",
+            updatedAt: new Date().toISOString(),
+            raw: { reason: "ServiceNow integration is not configured." },
+          };
+        }
+        await client.ticketUpdate(String(args.ticketId ?? ""), {
+          state: typeof args.status === "string" ? args.status : undefined,
+          assignedTo: typeof args.assignedAgent === "string" ? args.assignedAgent : undefined,
+          notes: typeof args.notes === "string" ? args.notes : undefined,
+          priority: typeof args.priority === "number" ? args.priority : undefined,
+        });
+        return {
+          id: String(args.ticketId ?? ""),
+          action: "update",
+          source: "servicenow",
+          status: typeof args.status === "string" ? args.status : "updated",
+          updatedAt: new Date().toISOString(),
+          raw: { bindingId: binding?.id },
+        };
+      }
+      case "ticket_search": {
+        const client = new ServiceNowClient(this.log, {
+          instanceUrl: typeof integration?.config?.instanceUrl === "string" ? String(integration.config.instanceUrl) : undefined,
+          username: typeof integration?.config?.username === "string" ? String(integration.config.username) : undefined,
+          password: typeof integration?.config?.password === "string" ? String(integration.config.password) : undefined,
+        });
+        if (!integration?.enabled || !client.isConfigured()) {
+          return {
+            id: "ticket-search",
+            action: "search",
+            source: "unconfigured",
+            status: "unconfigured",
+            count: 0,
+            results: [],
+            updatedAt: new Date().toISOString(),
+            raw: { reason: "ServiceNow integration is not configured." },
+          };
+        }
+        const results = await client.ticketSearch({
+          query: typeof args.query === "string" ? args.query : undefined,
+          state: typeof args.status === "string" ? args.status : undefined,
+          assignedTo: typeof args.assignee === "string" ? args.assignee : undefined,
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+        });
+        return {
+          id: "ticket-search",
+          action: "search",
+          source: "servicenow",
+          status: "ok",
+          count: results.length,
+          results,
+          updatedAt: new Date().toISOString(),
+          raw: { bindingId: binding?.id },
+        };
+      }
+      case "ticket_close": {
+        const client = new ServiceNowClient(this.log, {
+          instanceUrl: typeof integration?.config?.instanceUrl === "string" ? String(integration.config.instanceUrl) : undefined,
+          username: typeof integration?.config?.username === "string" ? String(integration.config.username) : undefined,
+          password: typeof integration?.config?.password === "string" ? String(integration.config.password) : undefined,
+        });
+        if (!integration?.enabled || !client.isConfigured()) {
+          return {
+            id: String(args.ticketId ?? "ticket"),
+            action: "close",
+            source: "unconfigured",
+            status: "unconfigured",
+            updatedAt: new Date().toISOString(),
+            raw: { reason: "ServiceNow integration is not configured." },
+          };
+        }
+        await client.ticketClose(String(args.ticketId ?? ""), typeof args.resolution === "string" ? args.resolution : undefined);
+        return {
+          id: String(args.ticketId ?? ""),
+          action: "close",
+          source: "servicenow",
+          status: "closed",
+          updatedAt: new Date().toISOString(),
+          raw: { bindingId: binding?.id },
+        };
+      }
+      case "user_lookup":
+      case "group_membership":
+      case "password_reset": {
+        const config = integration?.config ?? {};
+        const ad = new ADTools({
+          tenantId: typeof config.tenantId === "string" ? String(config.tenantId) : (process.env.ENTRA_TENANT_ID ?? ""),
+          clientId: typeof config.clientId === "string" ? String(config.clientId) : (process.env.ENTRA_CLIENT_ID ?? ""),
+          clientSecret: typeof config.clientSecret === "string" ? String(config.clientSecret) : (process.env.ENTRA_CLIENT_SECRET ?? ""),
+        }, this.log);
+        const principal = String(args.email ?? args.userId ?? context.identity?.email ?? context.identity?.userId ?? "");
+        if (!integration?.enabled || !ad.isConfigured() || !principal) {
+          return {
+            source: "unconfigured",
+            principal,
+            checkedAt: new Date().toISOString(),
+            message: "Entra Graph integration is not configured.",
+          };
+        }
+        if (toolName === "user_lookup") {
+          const result = await ad.userLookup(principal) as Record<string, unknown>;
+          return {
+            source: "entra_graph",
+            principal,
+            email: typeof result.email === "string" ? result.email : principal,
+            displayName: typeof result.displayName === "string" ? result.displayName : undefined,
+            department: typeof result.department === "string" ? result.department : undefined,
+            jobTitle: typeof result.jobTitle === "string" ? result.jobTitle : undefined,
+            location: typeof result.location === "string" ? result.location : undefined,
+            checkedAt: new Date().toISOString(),
+            raw: result,
+          };
+        }
+        if (toolName === "group_membership") {
+          const result = await ad.groupMembership(principal) as Record<string, unknown>;
+          return {
+            source: "entra_graph",
+            principal,
+            groups: Array.isArray(result.groups) ? result.groups as Array<Record<string, unknown>> : [],
+            checkedAt: new Date().toISOString(),
+            raw: result,
+          };
+        }
+        return await ad.requestPasswordReset(principal);
+      }
+      case "infra_status":
+        return await this.infraTools.infraStatus(String(args.system ?? "unknown"), integration ?? undefined);
+      case "cmdb_lookup":
+        return await this.infraTools.cmdbLookup({
+          system: typeof args.system === "string" ? args.system : undefined,
+          ciId: typeof args.ciId === "string" ? args.ciId : undefined,
+        }, integration ?? undefined);
+      default:
+        throw new Error(`No direct adapter registered for ${toolName}`);
+    }
   }
 
   async execute(opts: {
@@ -718,8 +951,22 @@ export class ToolRegistry {
     }
 
     const tool = this.#tools.get(opts.name);
+    const binding = this.#binding(opts.tenantId, opts.name);
+    const catalogItem = this.#catalogItem(opts.tenantId, opts.name);
     if (!tool) {
-      const catalogItem = this.#catalogItem(opts.tenantId, opts.name);
+      if (binding?.backendKind === "mcp" && catalogItem?.runtimeAvailable) {
+        try {
+          const server = this.#mcpServer(opts.tenantId, binding);
+          if (!server || !server.enabled) {
+            return await this.#deny(opts, `MCP server unavailable for tool: ${opts.name}`, false);
+          }
+          const result = await this.mcpBridge.callTool(server, binding.remoteToolName ?? opts.name, opts.args);
+          return { success: true, result };
+        } catch (err) {
+          this.log.error({ err, tool: opts.name }, "Remote MCP tool execution failed");
+          return { success: false, error: String(err) };
+        }
+      }
       if (catalogItem && !catalogItem.runtimeAvailable) {
         return await this.#deny(opts, `Tool ${opts.name} is cataloged but has no runtime implementation`, false);
       }
@@ -778,6 +1025,21 @@ export class ToolRegistry {
       return { success: false, approvalRequired: true, approvalId: approval.id, error: `Approval required for tool: ${opts.name}` };
     }
 
+    if (binding?.backendKind === "mcp") {
+      try {
+        const server = this.#mcpServer(opts.tenantId, binding);
+        if (!server || !server.enabled) {
+          return await this.#deny(opts, `MCP server unavailable for tool: ${opts.name}`, false);
+        }
+        const result = await this.mcpBridge.callTool(server, binding.remoteToolName ?? opts.name, opts.args);
+        this.log.debug({ tool: opts.name, sessionId: opts.sessionId }, "MCP tool executed");
+        return { success: true, result };
+      } catch (err) {
+        this.log.error({ err, tool: opts.name }, "MCP tool execution failed");
+        return { success: false, error: String(err) };
+      }
+    }
+
     try {
       const result = await tool.execute(opts.args, {
         tenantId: opts.tenantId,
@@ -795,7 +1057,7 @@ export class ToolRegistry {
   }
 
   listTools(allowedTools?: string[], tenantId?: string) {
-    return [...this.#tools.values()]
+    const builtIns = [...this.#tools.values()]
       .filter((tool) => !this.#isDisabled(tool, tenantId))
       .filter((tool) => !allowedTools || allowedTools.includes(tool.name))
       .map((tool) => ({
@@ -803,7 +1065,29 @@ export class ToolRegistry {
         description: this.#describeTool(tool, tenantId),
         inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
         policy: this.#resolvePolicy(tool, tenantId),
-      }));
+      }))
+
+    const seen = new Set(builtIns.map((tool) => tool.name))
+    const remoteTools = tenantId
+      ? [...(this.#tenantBindings.get(tenantId)?.values() ?? [])]
+          .filter((binding) => binding.backendKind === "mcp" && binding.enabled)
+          .filter((binding) => !seen.has(binding.toolName))
+          .filter((binding) => !allowedTools || allowedTools.includes(binding.toolName))
+          .flatMap((binding) => {
+            const catalogItem = this.#catalogItem(tenantId, binding.toolName)
+            if (!catalogItem || catalogItem.enabled === false) {
+              return []
+            }
+            return [{
+              name: binding.toolName,
+              description: catalogItem.description,
+              inputSchema: catalogItem.inputSchema ?? { type: "object", properties: {} },
+              policy: catalogItem.policy,
+            }]
+          })
+      : []
+
+    return [...builtIns, ...remoteTools]
   }
 
   registerTool(executor: ToolExecutor) {

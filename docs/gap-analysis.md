@@ -45,7 +45,7 @@ This section is the refreshed gap analysis against the current repository state 
 ### Highest-Priority Remaining Gaps
 
 1. The runtime is now substantially aligned with the design's declarative agent platform, but still has a smaller follow-up gap.
-   Triage, resolver, and escalation now all execute through the same declarative ReAct runtime path, with agent definitions built from managed config plus model-routing overrides. Tool execution now flows through a richer governance chain including allowlists, RBAC, channel rules, input-sensitivity guards, rate limits, and approval gates, and the registry now includes a broader MCP-style tool surface such as `doc_search`, `ticket_close`, `cmdb_lookup`, `approval_request`, `notify_channel`, and `runbook_execute`. Approval resolution now resumes the original pending tool call and continues the interrupted loop automatically through a runtime-only continuation event. The remaining gap is that external MCP server mediation is still represented by local registry abstractions rather than live connector-backed execution.
+   Triage, resolver, and escalation now all execute through the same declarative ReAct runtime path, with agent definitions built from managed config plus model-routing overrides. Tool execution now flows through a richer governance chain including allowlists, RBAC, channel rules, input-sensitivity guards, rate limits, approval gates, durable tool bindings, direct integration targets, and live MCP server delegation. The remaining gap is no longer “can it execute through MCP,” but production follow-through: broader protocol interoperability validation, stronger remote health management, and deeper external dependency testing are still needed.
 
 2. Auth, RBAC, and tenant isolation remain only partially implemented.
    The web chat path, session APIs, and KB admin routes now require authenticated identities, session detail/escalation/feedback routes enforce owner-or-admin access checks, and the web portal now has an Azure AD-style login/callback flow with the dev bypass limited to development builds. However, channel-originated identities still fall back through `resolveUser`, there is no full enterprise SSO path for Teams/Slack/Email adapters, and tenant isolation still depends on application-level logic and Redis key scoping rather than stronger data-boundary controls.
@@ -62,7 +62,7 @@ This section is the refreshed gap analysis against the current repository state 
    Session lookups now support linked-thread aliases plus a user-and-topic continuity key, which lets web/email/adapter traffic reuse an active session across more than one thread. The remaining gap is that this is still a heuristic continuity layer rather than the fuller cross-channel correlation model described in the design.
 
 3. The broader admin/API surface from the design is still incomplete.
-   The portal now has analytics, audit, agent-control, skills, tenant configuration, model routing, approval queue, gateway-backed KB source management, tenant administration, user administration, and connector governance. Agent configs can now bind skills declaratively and the runtime merges those skill bindings into live prompts and tool allowlists. The remaining gap is the deeper design surface around fuller tenant/user lifecycle workflows, richer external connector mediation, and broader enterprise control-plane automation.
+   The portal now has analytics, audit, agent-control, tool catalog, tool bindings, integrations, MCP server administration, skills, tenant configuration, model routing, approval queue, gateway-backed KB source management, tenant administration, user administration, and connector governance. Agent configs can now bind skills declaratively and the runtime merges those skill bindings into live prompts and tool allowlists. The remaining gap is the deeper design surface around fuller tenant/user lifecycle workflows, enterprise secrets/connector automation, and broader control-plane lifecycle orchestration.
 
 4. Operations, infrastructure, observability, and automated testing remain largely absent from the repository.
    The repo now includes Dockerfiles, a GitHub Actions CI workflow, Helm chart scaffolding, Terraform module scaffolding, an OpenTelemetry collector config, and first-wave unit tests. The remaining gap is that these assets are still bootstrap-grade rather than a fully provisioned, production-validated delivery system.
@@ -98,6 +98,10 @@ This section is the refreshed gap analysis against the current repository state 
 | Expand runtime governance to richer MCP-style tool policy guards | High | Complete | Tool policy now includes channel, sensitivity, and rate-limit governance in addition to RBAC and approval gates, and the runtime registry now exposes a broader design-aligned workflow/infra tool surface. |
 | Resume pending governed tool execution automatically after approval | Critical | Complete | Gateway approval resolution now emits a runtime-only continuation event, and the runtime consumes that event to replay the approved tool call and continue the interrupted ReAct loop without restarting the whole turn. |
 | Refresh design gap analysis after implementation passes | High | Complete | Current findings were re-audited against `entclaw-detailed-design.md` and updated in this document. |
+| Move integration targets, MCP servers, and tool bindings into the durable tenant control plane | High | Complete | `@entclaw/db` now persists tenant-scoped integration targets, MCP server definitions, and tool bindings through Postgres-backed config repositories, giving the runtime and gateway a durable source of record for execution backends. |
+| Replace stubbed infrastructure, ServiceNow, and Entra tools with runtime-effective direct adapters | Critical | Complete | The runtime tool registry now resolves direct bindings into real infra HTTP adapters, ServiceNow ticket operations, and Entra Graph directory calls, with unconfigured integrations returning typed unknown/unconfigured results instead of false-positive success payloads. |
+| Add live MCP server registration, discovery sync, and governed remote tool execution | Critical | Complete | Gateway admin APIs can now register MCP servers, sync discovered tools into the tool catalog plus tool bindings, and the runtime can execute bound tools through either remote HTTP/SSE-style MCP transport or stdio MCP transport with the existing governance pipeline still applied. |
+| Add portal admin surfaces for integrations, MCP servers, and tool bindings | High | Complete | The portal now includes dedicated `/integrations`, `/mcp-servers`, and `/tool-bindings` control pages so operators can manage direct backends, MCP servers, and execution routing without code changes. |
 
 ## Verification Log
 
@@ -118,6 +122,12 @@ This section is the refreshed gap analysis against the current repository state 
 - `pnpm --filter @entclaw/gateway test -- --run` passed with new auth/RBAC coverage.
 - `pnpm --filter @entclaw/agent-runtime test -- --run` passed with new model-routing and governed-tool coverage.
 - `pnpm --filter @entclaw/agent-runtime build` passed after wiring approval-continuation resumption.
+- `pnpm --filter @entclaw/db build` passed after adding durable integration-target, MCP-server, and tool-binding repositories.
+- `pnpm --filter @entclaw/gateway build` passed after adding integrations, MCP server, and tool-binding admin routes plus MCP tool-sync support.
+- `pnpm --filter @entclaw/agent-runtime build` passed after adding direct integration adapters and the MCP bridge.
+- `pnpm --filter @entclaw/web-portal build` passed after adding the Integrations, MCP Servers, and Tool Bindings pages. The portal still emits a non-blocking Vite chunk-size warning.
+- `pnpm --filter @entclaw/gateway test -- --run src/routes/tools.test.ts src/routes/approvals.test.ts` passed.
+- `pnpm --filter @entclaw/agent-runtime test -- --run src/tools/registry.test.ts src/agents/orchestrator.test.ts` passed.
 - `pnpm --filter @entclaw/agent-runtime test -- --run` passed after adding approval-resume coverage.
 - `pnpm --filter @entclaw/gateway build` passed after adding the runtime-only approval continuation event.
 - `pnpm --filter @entclaw/gateway test -- --run` passed after adding approval route continuation-event coverage.
@@ -229,7 +239,7 @@ This section is the refreshed gap analysis against the current repository state 
 ### Still Open After This Pass
 
 1. Enterprise SSO, strict RBAC enforcement across all channels, and stronger tenant isolation remain only partially implemented.
-2. The broader admin surface is now much stronger, but fuller tenant/user lifecycle workflows, richer external connector mediation, and broader enterprise control-plane automation are still incomplete.
+2. The broader admin surface is now much stronger, but fuller tenant/user lifecycle workflows, secrets automation, and richer enterprise control-plane orchestration are still incomplete.
 3. The data and knowledge layers are now active enough to persist chunked content, but the full pgvector/hybrid retrieval architecture, migration rollout, and production connector depth are still incomplete.
 4. CI/CD, infrastructure-as-code, observability, and automated tests now exist as first-wave scaffolding, but they still need full production validation and deeper coverage.
-5. The runtime is now able to resume approved tool calls automatically, but external MCP server mediation is still represented by local registry abstractions rather than live connector-backed execution.
+5. Direct integrations and MCP mediation are now live in code, but they still need staged environment validation, deeper health/alerting, and production runbooks before the platform is truly GA-ready.

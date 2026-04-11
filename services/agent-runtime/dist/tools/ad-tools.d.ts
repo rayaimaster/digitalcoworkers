@@ -14,6 +14,7 @@ export declare class ADTools {
     private accessToken;
     private tokenExpiry;
     constructor(cfg: ADConfig, log: pino.Logger);
+    isConfigured(): boolean;
     userLookup(emailOrUpn: string): Promise<unknown>;
     groupMembership(emailOrUpn: string): Promise<unknown>;
     requestPasswordReset(emailOrUpn: string): Promise<unknown>;

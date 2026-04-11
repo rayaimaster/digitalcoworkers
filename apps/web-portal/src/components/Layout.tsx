@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, MessageSquare, Database, ScrollText, LogOut, Bot, Menu, X, Activity, ShieldCheck, Wrench, GitBranch, Building2, Users, PlugZap, Boxes } from 'lucide-react'
+import { LayoutDashboard, MessageSquare, Database, ScrollText, LogOut, Bot, Menu, X, Activity, ShieldCheck, Wrench, GitBranch, Building2, Users, PlugZap, Boxes, Link2, Network } from 'lucide-react'
 import { useState } from 'react'
 import { useAuthStore } from '../stores/auth'
 
@@ -22,9 +22,12 @@ export function Layout() {
         ...BASE_NAV.slice(0, 4),
         { to: '/agents', icon: Bot, label: 'AI Agents' },
         { to: '/tools', icon: Boxes, label: 'Tool Catalog' },
+        { to: '/tool-bindings', icon: Link2, label: 'Tool Bindings' },
         { to: '/skills', icon: Wrench, label: 'Skills' },
         { to: '/users', icon: Users, label: 'Users' },
         { to: '/connectors', icon: PlugZap, label: 'Connectors' },
+        { to: '/integrations', icon: Network, label: 'Integrations' },
+        { to: '/mcp-servers', icon: PlugZap, label: 'MCP Servers' },
         ...(isPlatformAdmin ? [{ to: '/tenants', icon: Building2, label: 'Tenants' }] : []),
         { to: '/models', icon: GitBranch, label: 'Model Routing' },
         { to: '/approvals', icon: ShieldCheck, label: 'Approvals' },
@@ -38,7 +41,7 @@ export function Layout() {
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50 dark:bg-dark-900">
       {/* Sidebar */}
-      <aside className="hidden md:flex flex-col w-64 bg-white dark:bg-dark-800 border-r border-gray-200 dark:border-gray-700 flex-shrink-0">
+      <aside className="hidden md:flex min-h-0 flex-col w-64 bg-white dark:bg-dark-800 border-r border-gray-200 dark:border-gray-700 flex-shrink-0">
         {/* Logo */}
         <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100 dark:border-gray-700">
           <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center flex-shrink-0">
@@ -51,7 +54,7 @@ export function Layout() {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5">
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
           {navItems.map(({ to, icon: Icon, label }) => (
             <NavLink key={to} to={to}
               className={({ isActive }) =>
@@ -93,7 +96,7 @@ export function Layout() {
       </aside>
 
       {/* Mobile layout */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex min-h-0 flex-col min-w-0">
         <header className="md:hidden flex items-center justify-between px-4 py-3 bg-white dark:bg-dark-800 border-b border-gray-200 dark:border-gray-700">
           <div className="flex items-center gap-2">
             <Bot className="w-6 h-6 text-brand-500" />
@@ -115,7 +118,7 @@ export function Layout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-auto">
+        <main className="flex flex-1 min-h-0 overflow-auto">
           <Outlet />
         </main>
       </div>

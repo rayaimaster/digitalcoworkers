@@ -5,7 +5,12 @@ export declare class ServiceNowClient {
     private readonly username;
     private readonly password;
     private readonly log;
-    constructor(log: pino.Logger);
+    constructor(log: pino.Logger, config?: {
+        instanceUrl?: string;
+        username?: string;
+        password?: string;
+    });
+    isConfigured(): boolean;
     private authHeader;
     private baseUrl;
     ticketCreate(params: {
@@ -44,7 +49,12 @@ export declare class JiraClient {
     private readonly email;
     private readonly apiToken;
     private readonly log;
-    constructor(log: pino.Logger);
+    constructor(log: pino.Logger, config?: {
+        jiraUrl?: string;
+        email?: string;
+        apiToken?: string;
+    });
+    isConfigured(): boolean;
     private authHeader;
     ticketCreate(params: {
         summary: string;

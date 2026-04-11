@@ -1,5 +1,5 @@
 import { PrismaClient, Prisma } from '@prisma/client';
-import type { AdminTenant, ApprovalRequest, ChannelId, ConnectorGovernance, KBSearchQuery, KBSearchResult, ManagedUser, ModelRoutingRule, Skill, TenantConfig, UserIdentity } from '@entclaw/types';
+import type { AdminTenant, ApprovalRequest, ChannelId, ConnectorGovernance, IntegrationTarget, KBSearchQuery, KBSearchResult, MCPServerConfig, ManagedUser, ModelRoutingRule, Skill, TenantConfig, ToolBinding, UserIdentity } from '@entclaw/types';
 export { PrismaClient, Prisma };
 export declare function loadWorkspaceEnv({ cwd }?: {
     cwd?: string;
@@ -40,6 +40,35 @@ export declare class ApprovalRepository {
     private ensureTenantRecord;
     private ensureUserRecord;
     private ensureSessionRecord;
+}
+export declare class IntegrationRepository {
+    private readonly prisma;
+    constructor(prisma?: PrismaClient<Prisma.PrismaClientOptions, never, import("@prisma/client/runtime/library").DefaultArgs>);
+    list(tenantId: string): Promise<IntegrationTarget[]>;
+    get(tenantId: string, id: string): Promise<IntegrationTarget | null>;
+    upsert(tenantId: string, input: Omit<IntegrationTarget, 'tenantId' | 'updatedAt'> & {
+        updatedAt?: Date;
+    }): Promise<IntegrationTarget>;
+    delete(tenantId: string, id: string): Promise<IntegrationTarget | null>;
+}
+export declare class MCPServerRepository {
+    private readonly prisma;
+    constructor(prisma?: PrismaClient<Prisma.PrismaClientOptions, never, import("@prisma/client/runtime/library").DefaultArgs>);
+    list(tenantId: string): Promise<MCPServerConfig[]>;
+    get(tenantId: string, id: string): Promise<MCPServerConfig | null>;
+    upsert(tenantId: string, input: Omit<MCPServerConfig, 'tenantId' | 'updatedAt'> & {
+        updatedAt?: Date;
+    }): Promise<MCPServerConfig>;
+    delete(tenantId: string, id: string): Promise<void>;
+}
+export declare class ToolBindingRepository {
+    private readonly prisma;
+    constructor(prisma?: PrismaClient<Prisma.PrismaClientOptions, never, import("@prisma/client/runtime/library").DefaultArgs>);
+    list(tenantId: string): Promise<ToolBinding[]>;
+    getByTool(tenantId: string, toolName: string): Promise<ToolBinding | null>;
+    upsert(tenantId: string, input: Omit<ToolBinding, 'tenantId' | 'updatedAt'> & {
+        updatedAt?: Date;
+    }): Promise<ToolBinding>;
 }
 export declare class TenantRepository {
     private readonly prisma;
@@ -90,6 +119,9 @@ export declare class DatabaseService {
     readonly models: ModelRoutingRepository;
     readonly approvals: ApprovalRepository;
     readonly connectors: ConnectorGovernanceRepository;
+    readonly integrations: IntegrationRepository;
+    readonly mcpServers: MCPServerRepository;
+    readonly toolBindings: ToolBindingRepository;
     readonly tenantConfigs: TenantConfigRepository;
     readonly knowledge: KnowledgeRepository;
 }
